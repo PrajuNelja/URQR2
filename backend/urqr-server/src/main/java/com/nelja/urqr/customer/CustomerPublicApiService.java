@@ -298,8 +298,7 @@ public class CustomerPublicApiService {
             // Scenario 3.15: roll up combo prep ETA from active child components if combo parent has no explicit prep time
             if (promo != null && promo.isCombo() && promo.comboComponents() != null && !promo.comboComponents().isEmpty()
                     && liveOrderEta != null) {
-                int maxChildMin = 0;
-                int maxChildMax = 0;
+                int maxChildEta = 0;
                 int maxChildPrep = prepMin == null ? 0 : prepMin;
                 for (PromoSchedulePricingService.ComboComponentPreview child : promo.comboComponents()) {
                     LiveOrderEtaService.MenuItemEtaInfo childEta = etaMap.get(child.menuItemId());
@@ -307,17 +306,19 @@ public class CustomerPublicApiService {
                         if (childEta.prepTimeMinutes() > 0) {
                             maxChildPrep = Math.max(maxChildPrep, childEta.prepTimeMinutes());
                         }
-                        if (childEta.etaMinMinutes() > 0) {
-                            maxChildMin = Math.max(maxChildMin, childEta.etaMinMinutes());
-                        }
-                        if (childEta.etaMaxMinutes() > 0) {
-                            maxChildMax = Math.max(maxChildMax, childEta.etaMaxMinutes());
+                        int childSingleEta = childEta.etaMaxMinutes() != null
+                                ? childEta.etaMaxMinutes()
+                                : (childEta.etaMinMinutes() != null ? childEta.etaMinMinutes() : 0);
+                        if (childSingleEta > 0) {
+                            maxChildEta = Math.max(maxChildEta, childSingleEta);
                         }
                     }
                 }
                 if (maxChildPrep > 0) prepMin = maxChildPrep;
-                if (maxChildMin > 0) etaMin = maxChildMin;
-                if (maxChildMax > 0) etaMax = maxChildMax;
+                if (maxChildEta > 0) {
+                    etaMin = maxChildEta;
+                    etaMax = maxChildEta;
+                }
             }
             return new MenuItemResponse(
                     item.id(), item.categoryId(), item.name(), item.pricePaise(), item.cgstRate(), item.sgstRate(),

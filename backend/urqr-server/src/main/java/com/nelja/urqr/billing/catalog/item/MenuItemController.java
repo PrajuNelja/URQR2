@@ -218,7 +218,8 @@ public class MenuItemController {
     public List<AllItemDto> listAll(@AuthenticationPrincipal Jwt jwt) {
         String hotel = tenant.hotelId(jwt);
         Map<String, List<MenuItemAddonService.AddonOptionDto>> addonsByItem = addons.listForHotel(hotel);
-        Map<String, Integer> prepTimes = liveOrderEta != null
+        Map<String, Integer> prepTimes = (liveOrderEta != null
+                && LiveOrderEtaService.TIMING_MODE_ITEM_WISE.equals(liveOrderEta.getHotelEtaConfig(hotel).etaTimingMode()))
                 ? liveOrderEta.getAllItemPrepTimeMinutes(hotel)
                 : Map.of();
         List<MenuItem> activeItems = items.findAllActiveWithCategory(hotel);
@@ -240,7 +241,7 @@ public class MenuItemController {
                 .toList();
     }
 
-    @GetMapping("/{id}") @PreAuthorize("hasAnyRole('MANAGER','CASHIER','COOK','WAITER','PROPERTY_ADMIN','PLATFORM_ADMIN')") public ItemDto get(@AuthenticationPrincipal Jwt jwt,@PathVariable String id){String hotel=tenant.hotelId(jwt);MenuItem item=find(id,hotel);Integer prep=liveOrderEta!=null?liveOrderEta.getItemPrepTimeMinutes(hotel,id):null;return dto(item,addons.listForItem(hotel,id),prep);}
+    @GetMapping("/{id}") @PreAuthorize("hasAnyRole('MANAGER','CASHIER','COOK','WAITER','PROPERTY_ADMIN','PLATFORM_ADMIN')") public ItemDto get(@AuthenticationPrincipal Jwt jwt,@PathVariable String id){String hotel=tenant.hotelId(jwt);MenuItem item=find(id,hotel);Integer prep=(liveOrderEta!=null&&LiveOrderEtaService.TIMING_MODE_ITEM_WISE.equals(liveOrderEta.getHotelEtaConfig(hotel).etaTimingMode()))?liveOrderEta.getItemPrepTimeMinutes(hotel,id):null;return dto(item,addons.listForItem(hotel,id),prep);}
 
     @PatchMapping("/{id}") @PreAuthorize("hasAnyRole('MANAGER','PROPERTY_ADMIN','PLATFORM_ADMIN')")
     public ItemDto update(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@Valid @RequestBody ItemRequest request) {
@@ -383,6 +384,9 @@ public class MenuItemController {
     private MenuCategory requireCategory(String id,String hotel){return categories.findByIdAndHotelId(id,hotel).filter(c->c.isActive()).orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"Active category not found in this hotel"));}
     private Integer applyItemPrepTime(String hotelId, String itemId, Integer requestedPrep, boolean clearWhenNull) {
         if (liveOrderEta == null) return null;
+        if (!LiveOrderEtaService.TIMING_MODE_ITEM_WISE.equals(liveOrderEta.getHotelEtaConfig(hotelId).etaTimingMode())) {
+            return null;
+        }
         if (requestedPrep == null) {
             if (!clearWhenNull) {
                 return liveOrderEta.getItemPrepTimeMinutes(hotelId, itemId);

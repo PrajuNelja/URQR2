@@ -198,6 +198,7 @@ public class PromoSchedulePricingService {
 
         List<PriceMismatch> priceMismatches = new ArrayList<>();
         List<EvaluatedOrderLine> evaluated = new ArrayList<>();
+        Map<String, Integer> remainingPromoUnitsByItem = new HashMap<>();
 
         for (OrderLinePricingRequest req : lines) {
             CatalogItemInput item = itemMap.get(req.menuItemId());
@@ -223,9 +224,9 @@ public class PromoSchedulePricingService {
                     // Add required base components for kitchen/KOT/ETA expansion
                     for (String reqId : comboRule.requiredItemIds()) {
                         CatalogItemInput child = itemMap.get(reqId);
-                        if (child == null || !child.available()) {
+                        if (!isChildComponentAvailable(child, config, now)) {
                             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                                    item.name() + " is unavailable because an included item sold out");
+                                    item.name() + " is unavailable because an included item is unavailable");
                         }
                         chosenComponents.add(new ResolvedComboComponent(
                                 child.id(), child.name(), child.kitchenStation(), 0L, true));
@@ -240,10 +241,7 @@ public class PromoSchedulePricingService {
                             if (group.required()) {
                                 // Default to first available option if caller didn't send an explicit choice
                                 Optional<ComboChoiceOption> firstAvail = group.options().stream()
-                                        .filter(opt -> {
-                                            CatalogItemInput child = itemMap.get(opt.menuItemId());
-                                            return child != null && child.available();
-                                        })
+                                        .filter(opt -> isChildComponentAvailable(itemMap.get(opt.menuItemId()), config, now))
                                         .findFirst();
                                 if (firstAvail.isEmpty()) {
                                     throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -269,9 +267,9 @@ public class PromoSchedulePricingService {
                                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
                                             "Invalid combo selection for " + group.label()));
                             CatalogItemInput child = itemMap.get(matched.menuItemId());
-                            if (child == null || !child.available()) {
+                            if (!isChildComponentAvailable(child, config, now)) {
                                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                                        "Selected combo option " + matched.label() + " is sold out");
+                                        "Selected combo option " + matched.label() + " is currently unavailable");
                             }
                             comboUpgradeDeltaPaise += Math.max(0L, matched.priceDeltaPaise());
                             chosenComponents.add(new ResolvedComboComponent(
@@ -298,11 +296,19 @@ public class PromoSchedulePricingService {
                         currentPriceDesc));
             }
 
-            // Compute base discount across promoQty (respecting maxQtyPerOrder cap; Scenario 3.18)
+            // Compute base discount across promoQty (enforcing maxQtyPerOrder across the entire order; Scenario 3.18)
             int qty = Math.max(1, req.quantity());
-            int promoUnits = eval.maxPromoQtyPerOrder() != null
-                    ? Math.min(qty, Math.max(1, eval.maxPromoQtyPerOrder()))
-                    : qty;
+            int promoUnits;
+            if (eval.promoSavingsPaise() <= 0L) {
+                promoUnits = 0;
+            } else if (eval.maxPromoQtyPerOrder() != null) {
+                int cap = Math.max(1, eval.maxPromoQtyPerOrder());
+                int remaining = remainingPromoUnitsByItem.getOrDefault(item.id(), cap);
+                promoUnits = Math.min(qty, remaining);
+                remainingPromoUnitsByItem.put(item.id(), Math.max(0, remaining - promoUnits));
+            } else {
+                promoUnits = qty;
+            }
             long baseUnitPaise = toPaise(item.price());
             long promoDiscountTotalPaise = Math.max(0L, eval.promoSavingsPaise()) * promoUnits;
 
@@ -515,13 +521,18 @@ public class PromoSchedulePricingService {
                     childFailReason = "Included combo dish unavailable";
                     reqList.add(new ComboComponentPreview(childId, "Unavailable Item", "ALL", null, false));
                 } else {
-                    if (!child.available()) {
+                    ScheduleEvaluation childSched = evaluateSchedules(child, config.scheduledMenus(), now);
+                    boolean childAvailable = child.available() && childSched.active();
+                    if (!childAvailable) {
                         missingOrSoldOutChild = true;
-                        childFailReason = child.name() + " sold out";
+                        childFailReason = !child.available()
+                                ? (child.name() + " sold out")
+                                : (child.name() + " unavailable (" + (childSched.blockReason() != null
+                                        ? childSched.blockReason() : "outside schedule") + ")");
                     }
                     Integer childPrep = prepTimes.get(child.id());
                     reqList.add(new ComboComponentPreview(
-                            child.id(), child.name(), child.kitchenStation(), childPrep, child.available()));
+                            child.id(), child.name(), child.kitchenStation(), childPrep, childAvailable));
                 }
             }
             requiredComponents = List.copyOf(reqList);
@@ -532,7 +543,7 @@ public class PromoSchedulePricingService {
                 boolean hasAvailableOpt = false;
                 for (ComboChoiceOption opt : group.options()) {
                     CatalogItemInput child = itemMap.get(opt.menuItemId());
-                    boolean optAvail = child != null && child.available();
+                    boolean optAvail = isChildComponentAvailable(child, config, now);
                     if (optAvail) hasAvailableOpt = true;
                     String label = (opt.label() != null && !opt.label().isBlank())
                             ? opt.label()
@@ -638,6 +649,11 @@ public class PromoSchedulePricingService {
                 List.of(),
                 List.of(),
                 upcomingHappyHourLabel);
+    }
+
+    private boolean isChildComponentAvailable(CatalogItemInput child, PromoScheduleConfig config, ZonedDateTime now) {
+        if (child == null || !child.available()) return false;
+        return evaluateSchedules(child, config.scheduledMenus(), now).active();
     }
 
     private ScheduleEvaluation evaluateSchedules(CatalogItemInput item,
