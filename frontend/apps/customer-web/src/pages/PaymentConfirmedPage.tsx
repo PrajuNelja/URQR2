@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { BadgeCheck, Clock, ReceiptText, Star, UtensilsCrossed } from "lucide-react";
-import { OrderTrackingSkeleton } from "../components/CustomerStates";
+import { ErrorRecoveryState, OrderTrackingSkeleton } from "../components/CustomerStates";
 import { PaymentCelebrationHero } from "../components/PaymentCelebrationHero";
 import { StitchCheckoutShell } from "../components/StitchCheckoutShell";
 import {
@@ -14,6 +14,7 @@ import {
 import { formatINR, isOrderSettledPaid } from "../lib/money";
 import { subscribeToPublicOrder } from "../lib/publicRealtimeClient";
 import { customerQueryKeys } from "../lib/queryClient";
+import { useChairSplitTokenRecovery } from "../lib/useChairSplitTokenRecovery";
 import {
   CHAIR_ROUTE_SENTINEL,
   formatCustomerSeatLabel,
@@ -77,7 +78,13 @@ export function PaymentConfirmedPage({
   } | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
-  const { data: order, isLoading } = useQuery({
+  const {
+    data: order,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: customerQueryKeys.order(orderId, trackingToken),
     queryFn: ({ signal }) => fetchPublicOrder(orderId, trackingToken, signal),
     enabled: Boolean(orderId && trackingToken),
@@ -89,6 +96,15 @@ export function PaymentConfirmedPage({
         ? false
         : 2500;
     },
+  });
+
+  const isRecoveringToken = useChairSplitTokenRecovery({
+    routeTo: "/order/$orderId/confirmed",
+    orderId,
+    trackingToken,
+    hasOrder: Boolean(order),
+    isError,
+    error,
   });
 
   const batchSiblingIds = useMemo(() => {
@@ -120,6 +136,7 @@ export function PaymentConfirmedPage({
 
   const isBatchLoading =
     isLoading ||
+    isRecoveringToken ||
     (batchSiblingIds.length > 0 && siblingResults.some((result) => result.isLoading));
 
   const combinedSettledOrders = useMemo(() => {
@@ -386,7 +403,7 @@ export function PaymentConfirmedPage({
       }
       footer={
         <div className="flex items-center gap-2">
-          {isAllOrdersCompletelyPaid ? (
+          {!isBatchLoading && !order && (isError || !trackingToken) ? null : isAllOrdersCompletelyPaid ? (
             <Link
               to="/order/$orderId/receipt"
               params={{ orderId }}
@@ -445,6 +462,19 @@ export function PaymentConfirmedPage({
     >
       {isBatchLoading ? (
         <OrderTrackingSkeleton />
+      ) : !order && (isError || !trackingToken) ? (
+        <ErrorRecoveryState
+          title="Unable to Load Confirmation"
+          message={
+            isCustomerApiError(error)
+              ? error.message
+              : !trackingToken
+                ? "Confirmation link is missing an order tracking token."
+                : "Could not load your confirmed bill right now."
+          }
+          onRetry={() => void refetch()}
+          testId="confirmed-error-state"
+        />
       ) : (
         <>
           <PaymentCelebrationHero
@@ -530,8 +560,9 @@ export function PaymentConfirmedPage({
         </>
       )}
 
-      <section
-        aria-label="Rate your experience"
+      {order ? (
+        <section
+          aria-label="Rate your experience"
         className="flex shrink-0 flex-col items-center gap-3 rounded-[12px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-4 text-center"
       >
         <div className="flex flex-col gap-0.5">
@@ -636,6 +667,7 @@ export function PaymentConfirmedPage({
           ) : null}
         </div>
       </section>
+      ) : null}
     </StitchCheckoutShell>
   );
 }

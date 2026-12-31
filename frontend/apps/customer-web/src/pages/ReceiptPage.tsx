@@ -20,6 +20,7 @@ import {
 } from "../lib/money";
 import { subscribeToPublicOrder } from "../lib/publicRealtimeClient";
 import { customerQueryKeys } from "../lib/queryClient";
+import { useChairSplitTokenRecovery } from "../lib/useChairSplitTokenRecovery";
 import { renderThermalReceiptPdfBlob } from "../lib/receiptImage";
 import {
   CHAIR_ROUTE_SENTINEL,
@@ -100,6 +101,54 @@ export function ReceiptPage({
     },
   });
 
+  const isRecoveringToken = useChairSplitTokenRecovery({
+    routeTo: "/order/$orderId/receipt",
+    orderId,
+    trackingToken,
+    hasOrder: Boolean(order),
+    isError,
+    error,
+    enabled: !isShared,
+  });
+
+  const effectiveChairCode =
+    order?.chairCode?.trim() ||
+    (hotelCode === CHAIR_ROUTE_SENTINEL && tableCode ? tableCode.trim() : "");
+  const shouldLoadSplitState = Boolean(
+    effectiveChairCode &&
+      (shareIntentId ||
+        order?.paymentStatus?.toUpperCase() === "PARTIAL" ||
+        (order?.paidPaise ?? 0) > 0),
+  );
+  const splitStateQuery = useQuery({
+    queryKey: ["public-chair-split", effectiveChairCode, "receipt", orderId],
+    queryFn: () =>
+      fetchChairSplitState({
+        chairCode: effectiveChairCode,
+        qrToken,
+        chairSessionToken: effectiveChairCode
+          ? getChairSessionToken(effectiveChairCode)
+          : null,
+        orderId,
+        trackingToken: trackingToken || undefined,
+      }),
+    enabled: shouldLoadSplitState,
+    retry: false,
+    staleTime: 0,
+  });
+
+  const splitState = useMemo(() => {
+    const rawSplit = splitStateQuery.data ?? null;
+    if (!rawSplit) return null;
+    if (
+      rawSplit.orders.length > 0 &&
+      !rawSplit.orders.some((round) => round.orderId === orderId)
+    ) {
+      return null;
+    }
+    return rawSplit;
+  }, [orderId, splitStateQuery.data]);
+
   const sharedSiblingEntries = useMemo(
     () => parseSharedSiblings(sharedSiblings, orderId),
     [sharedSiblings, orderId],
@@ -113,6 +162,14 @@ export function ReceiptPage({
       if (!id || id === orderId) continue;
       const tok = getTrackingTokenForOrder(id) ?? "";
       if (tok) byId.set(id, tok);
+    }
+    for (const round of splitState?.orders ?? []) {
+      if (!round.orderId || round.orderId === orderId) continue;
+      const tok =
+        round.trackingToken?.trim() || getTrackingTokenForOrder(round.orderId) || "";
+      if (tok && !byId.has(round.orderId)) {
+        byId.set(round.orderId, tok);
+      }
     }
     for (const entry of sharedSiblingEntries) {
       if (!byId.has(entry.orderId)) {
@@ -129,6 +186,7 @@ export function ReceiptPage({
     pendingBillBatches,
     settledBillBatches,
     sharedSiblingEntries,
+    splitState?.orders,
   ]);
 
   const siblingResults = useQueries({
@@ -153,6 +211,7 @@ export function ReceiptPage({
 
   const isReceiptLoading =
     isLoading ||
+    isRecoveringToken ||
     (siblingEntries.length > 0 && siblingResults.some((result) => result.isLoading));
 
   const combinedReceiptOrders = useMemo(() => {
@@ -333,33 +392,6 @@ export function ReceiptPage({
         }, 0)
       : 0;
 
-  const effectiveChairCode =
-    order?.chairCode?.trim() ||
-    (hotelCode === CHAIR_ROUTE_SENTINEL && tableCode ? tableCode.trim() : "");
-  const shouldLoadSplitState = Boolean(
-    effectiveChairCode &&
-      (shareIntentId ||
-        order?.paymentStatus?.toUpperCase() === "PARTIAL" ||
-        (order?.paidPaise ?? 0) > 0),
-  );
-  const splitStateQuery = useQuery({
-    queryKey: ["public-chair-split", effectiveChairCode, "receipt", orderId],
-    queryFn: () =>
-      fetchChairSplitState({
-        chairCode: effectiveChairCode,
-        qrToken,
-        chairSessionToken: effectiveChairCode
-          ? getChairSessionToken(effectiveChairCode)
-          : null,
-        orderId,
-        trackingToken: trackingToken || undefined,
-      }),
-    enabled: shouldLoadSplitState,
-    retry: false,
-    staleTime: 0,
-  });
-
-  const splitState = splitStateQuery.data ?? null;
   const settledSplitShares = useMemo(
     () =>
       (splitState?.shares ?? []).filter(
