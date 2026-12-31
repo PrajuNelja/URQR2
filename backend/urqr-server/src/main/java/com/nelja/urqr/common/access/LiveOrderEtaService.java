@@ -30,6 +30,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class LiveOrderEtaService {
 
+    public static final String TIMING_MODE_STATION_WISE = "STATION_WISE";
+    public static final String TIMING_MODE_ITEM_WISE = "ITEM_WISE";
     public static final int DEFAULT_GENERAL_PREP_MINUTES = 15;
     public static final int DEFAULT_CONCURRENCY = 2;
     private static final Duration REDIS_QUEUE_TTL = Duration.ofMinutes(15);
@@ -84,9 +86,18 @@ public class LiveOrderEtaService {
 
     public record HotelEtaConfig(
             boolean liveEtaEnabled,
+            String etaTimingMode,
             Map<String, StationEtaSetting> stationDefaults,
             Map<String, Integer> itemPrepMinutes,
-            Map<String, String> activeStationLabels) {}
+            Map<String, String> activeStationLabels) {
+        public HotelEtaConfig(
+                boolean liveEtaEnabled,
+                Map<String, StationEtaSetting> stationDefaults,
+                Map<String, Integer> itemPrepMinutes,
+                Map<String, String> activeStationLabels) {
+            this(liveEtaEnabled, TIMING_MODE_STATION_WISE, stationDefaults, itemPrepMinutes, activeStationLabels);
+        }
+    }
 
     public record MenuItemEtaInfo(
             String kitchenStation,
@@ -219,14 +230,45 @@ public class LiveOrderEtaService {
         return !(raw instanceof Boolean b) || b;
     }
 
+    public static String normalizeTimingMode(String rawMode) {
+        if (rawMode == null || rawMode.isBlank()) {
+            return TIMING_MODE_STATION_WISE;
+        }
+        String normalized = rawMode.trim().replace('-', '_').replace(' ', '_').toUpperCase(Locale.ROOT);
+        if (TIMING_MODE_ITEM_WISE.equals(normalized)) {
+            return TIMING_MODE_ITEM_WISE;
+        }
+        if (TIMING_MODE_STATION_WISE.equals(normalized)) {
+            return TIMING_MODE_STATION_WISE;
+        }
+        throw new IllegalArgumentException("Unsupported ETA timing mode: " + rawMode);
+    }
+
+    public String extractTimingMode(Map<String, Object> receiptDetails) {
+        if (receiptDetails == null) return TIMING_MODE_STATION_WISE;
+        Object raw = receiptDetails.get("etaTimingMode");
+        if (raw instanceof String s && !s.isBlank()) {
+            try {
+                return normalizeTimingMode(s);
+            } catch (IllegalArgumentException ignored) {
+                return TIMING_MODE_STATION_WISE;
+            }
+        }
+        return TIMING_MODE_STATION_WISE;
+    }
+
     public Integer getItemPrepTimeMinutes(String hotelId, String menuItemId) {
         if (hotelId == null || menuItemId == null || menuItemId.isBlank()) return null;
-        return getHotelEtaConfig(hotelId).itemPrepMinutes().get(menuItemId.trim());
+        HotelEtaConfig config = getHotelEtaConfig(hotelId);
+        if (!TIMING_MODE_ITEM_WISE.equals(config.etaTimingMode())) return null;
+        return config.itemPrepMinutes().get(menuItemId.trim());
     }
 
     public Map<String, Integer> getAllItemPrepTimeMinutes(String hotelId) {
         if (hotelId == null) return Map.of();
-        return getHotelEtaConfig(hotelId).itemPrepMinutes();
+        HotelEtaConfig config = getHotelEtaConfig(hotelId);
+        if (!TIMING_MODE_ITEM_WISE.equals(config.etaTimingMode())) return Map.of();
+        return config.itemPrepMinutes();
     }
 
     public void updateItemPrepTime(String hotelId, String menuItemId, Integer prepTimeMinutes) {
@@ -270,6 +312,7 @@ public class LiveOrderEtaService {
         Map<String, Integer> itemPrepMinutes = extractItemPrepMinutes(details);
         HotelEtaConfig fresh = new HotelEtaConfig(
                 isLiveEtaEnabled(details),
+                extractTimingMode(details),
                 Map.copyOf(stationDefaults),
                 Map.copyOf(itemPrepMinutes),
                 Map.copyOf(activeLabels));
@@ -546,11 +589,20 @@ public class LiveOrderEtaService {
             }
         }
 
+        Integer summaryMin = hasActiveNumeric
+                ? Integer.valueOf(maxEtaMin)
+                : (anyOverdue ? Integer.valueOf(0) : null);
+        Integer summaryMax = hasActiveNumeric
+                ? Integer.valueOf(maxEtaMax)
+                : (anyOverdue ? Integer.valueOf(0) : null);
+        Integer summaryOverdueMinutes = anyOverdue
+                ? Integer.valueOf(Math.max(1, maxOverdueMinutes))
+                : null;
         return new KitchenTicketEtaSummary(
-                hasActiveNumeric ? maxEtaMin : (anyOverdue ? 0 : null),
-                hasActiveNumeric ? maxEtaMax : (anyOverdue ? 0 : null),
+                summaryMin,
+                summaryMax,
                 anyOverdue,
-                anyOverdue ? Math.max(1, maxOverdueMinutes) : null,
+                summaryOverdueMinutes,
                 effectiveNow,
                 itemsById);
     }
@@ -579,9 +631,8 @@ public class LiveOrderEtaService {
         int concurrency = resolveConcurrency(config, effectiveStation);
         int backlogWork = backlog.getOrDefault(effectiveStation, 0);
         int aheadDelay = Math.max(0, Math.round((float) backlogWork / concurrency));
-        int predictedMid = Math.max(1, scaled + aheadDelay);
-        int[] range = buildRange(predictedMid, scaled);
-        return new MenuItemEtaInfo(effectiveStation, stationLabel, basePrep, range[0], range[1]);
+        int predictedMinutes = Math.max(1, scaled + aheadDelay);
+        return new MenuItemEtaInfo(effectiveStation, stationLabel, basePrep, predictedMinutes, predictedMinutes);
     }
 
     private OrderItemEtaInfo evaluateOrderItem(
@@ -623,9 +674,8 @@ public class LiveOrderEtaService {
                             "FINISHING_UP", 0, 0, "Finishing Up Now", true, lateMins);
                 }
                 int remainingMin = (int) Math.max(1L, (remainingSec + 59L) / 60L);
-                int[] range = buildRange(remainingMin, scaledPrep);
                 return new OrderItemEtaInfo(input.itemId(), effectiveStation, stationLabel, basePrep,
-                        "PREPARING", range[0], range[1], formatRangeLabel(range[0], range[1]), false, null);
+                        "PREPARING", remainingMin, remainingMin, formatMinutesLabel(remainingMin), false, null);
             }
             default: { // QUEUED
                 Instant anchorStart = (input.kitchenUpdatedAt() != null
@@ -645,9 +695,8 @@ public class LiveOrderEtaService {
                             "FINISHING_UP", 0, 0, "Finishing Up Now", true, lateMins);
                 }
                 int remainingMin = (int) Math.max(1L, (remainingSec + 59L) / 60L);
-                int[] range = buildRange(remainingMin, scaledPrep);
                 return new OrderItemEtaInfo(input.itemId(), effectiveStation, stationLabel, basePrep,
-                        "QUEUED", range[0], range[1], formatRangeLabel(range[0], range[1]), false, null);
+                        "QUEUED", remainingMin, remainingMin, formatMinutesLabel(remainingMin), false, null);
             }
         }
     }
@@ -713,7 +762,8 @@ public class LiveOrderEtaService {
                     : (takeaway ? "Picked Up" : "Served");
         } else if (maxMax != null) {
             status = anyPreparing ? "PREPARING" : "QUEUED";
-            etaLabel = formatRangeLabel(maxMin, maxMax);
+            maxMin = maxMax;
+            etaLabel = formatMinutesLabel(maxMax);
         } else if (anyFinishingUp) {
             status = "FINISHING_UP";
             maxMin = 0;
@@ -1062,7 +1112,7 @@ public class LiveOrderEtaService {
             String menuItemId,
             String rawStation,
             String effectiveStation) {
-        if (menuItemId != null) {
+        if (TIMING_MODE_ITEM_WISE.equals(config.etaTimingMode()) && menuItemId != null) {
             Integer perItem = config.itemPrepMinutes().get(menuItemId);
             if (perItem != null && perItem >= 1) {
                 return perItem;
@@ -1119,24 +1169,16 @@ public class LiveOrderEtaService {
             String json = objectMapper.writeValueAsString(details == null ? Map.of() : details);
             jdbc.update("""
                     UPDATE hotel
-                       SET receipt_details = ?::jsonb,
-                           updated_at = COALESCE(updated_at, NOW())
+                       SET receipt_details = ?::jsonb
                      WHERE id = ?
                     """, json, hotelId);
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to persist hotel receipt_details", ex);
         }
     }
 
-    private static int[] buildRange(int remainingMin, int baseScaledPrep) {
-        int safeRemaining = Math.max(1, remainingMin);
-        int band = safeRemaining <= 4 ? 1 : (baseScaledPrep >= 10 || safeRemaining >= 10 ? 2 : 1);
-        int min = Math.max(1, safeRemaining - band);
-        int max = Math.max(min + 1, safeRemaining + band);
-        return new int[] {min, max};
-    }
-
-    private static String formatRangeLabel(int min, int max) {
-        return "~" + min + "–" + max + " min";
+    private static String formatMinutesLabel(int minutes) {
+        return Math.max(1, minutes) + " min";
     }
 
     private static boolean isTakeawayOrderType(String orderType) {

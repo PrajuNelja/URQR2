@@ -121,4 +121,99 @@ class HotelServiceTest {
                 eq(BigDecimal.ZERO), eq("HTLGRA0004"));
         verify(events).publishEvent(new HotelCatalogInvalidatedEvent("HTLGRA0004"));
     }
+
+    @Test
+    void etaServiceSupportsStationWiseVsItemWiseAndReturnsExactSingleMinute() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        String stationWiseJson = """
+                {
+                  "liveEtaEnabled": true,
+                  "etaTimingMode": "STATION_WISE",
+                  "etaStationDefaults": {
+                    "BEVERAGES": { "defaultPrepMinutes": 10, "concurrency": 2 },
+                    "GRILL": { "defaultPrepMinutes": 30, "concurrency": 2 }
+                  },
+                  "etaItemPrepMinutes": {
+                    "ITEM_COFFEE": 4,
+                    "ITEM_KEBAB": 22
+                  }
+                }
+                """;
+        when(jdbc.queryForList(anyString(), eq(String.class), eq("HTL01")))
+                .thenReturn(java.util.List.of(stationWiseJson));
+
+        com.nelja.urqr.common.access.LiveOrderEtaService eta =
+                new com.nelja.urqr.common.access.LiveOrderEtaService(jdbc, mapper, null, null);
+        var stationPreviews = eta.previewMenuItems("HTL01", java.util.List.of(
+                new com.nelja.urqr.common.access.LiveOrderEtaService.MenuItemPreviewRequest("ITEM_COFFEE", "BEVERAGES"),
+                new com.nelja.urqr.common.access.LiveOrderEtaService.MenuItemPreviewRequest("ITEM_KEBAB", "GRILL")));
+
+        // In STATION_WISE mode, per-item overrides are ignored and exact single minute equals station timing
+        assertEquals(10, stationPreviews.get("ITEM_COFFEE").etaMinMinutes());
+        assertEquals(10, stationPreviews.get("ITEM_COFFEE").etaMaxMinutes());
+        assertEquals(30, stationPreviews.get("ITEM_KEBAB").etaMinMinutes());
+        assertEquals(30, stationPreviews.get("ITEM_KEBAB").etaMaxMinutes());
+
+        String itemWiseJson = stationWiseJson.replace("\"STATION_WISE\"", "\"ITEM_WISE\"");
+        when(jdbc.queryForList(anyString(), eq(String.class), eq("HTL02")))
+                .thenReturn(java.util.List.of(itemWiseJson));
+        var itemPreviews = eta.previewMenuItems("HTL02", java.util.List.of(
+                new com.nelja.urqr.common.access.LiveOrderEtaService.MenuItemPreviewRequest("ITEM_COFFEE", "BEVERAGES"),
+                new com.nelja.urqr.common.access.LiveOrderEtaService.MenuItemPreviewRequest("ITEM_KEBAB", "GRILL")));
+
+        // In ITEM_WISE mode, exact item timings apply with single-minute min == max
+        assertEquals(4, itemPreviews.get("ITEM_COFFEE").etaMinMinutes());
+        assertEquals(4, itemPreviews.get("ITEM_COFFEE").etaMaxMinutes());
+        assertEquals(22, itemPreviews.get("ITEM_KEBAB").etaMinMinutes());
+        assertEquals(22, itemPreviews.get("ITEM_KEBAB").etaMaxMinutes());
+
+        // Regression test: READY/SERVED items must not cause ternary unboxing NPE in computeKitchenTicketEta
+        var readySummary = eta.computeKitchenTicketEta(
+                "HTL01",
+                "ORD01",
+                "DINE_IN",
+                Instant.now().minusSeconds(120),
+                Instant.now(),
+                java.util.List.of(new com.nelja.urqr.common.access.LiveOrderEtaService.OrderItemEtaInput(
+                        "OI1", "ITEM_COFFEE", "BEVERAGES", "READY", 1, Instant.now())));
+        assertEquals(null, readySummary.etaMinMinutes());
+        assertEquals(null, readySummary.etaMaxMinutes());
+        assertEquals(false, readySummary.overdue());
+    }
+
+    @Test
+    void onlyPlatformAdminCanChangeLiveEtaPermissionOrTimingMode() {
+        HotelRepository repo = mock(HotelRepository.class);
+        Hotel hotel = Hotel.create("HTLPERM1", "Perm Hotel", "INR", "Asia/Kolkata",
+                LocalTime.of(4, 0), Map.of("liveEtaEnabled", true, "etaTimingMode", "STATION_WISE"));
+        when(repo.findByIdAndStatus("HTLPERM1", "ACTIVE")).thenReturn(Optional.of(hotel));
+
+        HotelService service = new HotelService(repo);
+        com.nelja.urqr.auth.security.CurrentHotel tenant = mock(com.nelja.urqr.auth.security.CurrentHotel.class);
+        com.nelja.urqr.auth.audit.AuditService audit = mock(com.nelja.urqr.auth.audit.AuditService.class);
+        HotelController controller = new HotelController(service, tenant, audit);
+
+        org.springframework.security.oauth2.jwt.Jwt managerJwt =
+                org.springframework.security.oauth2.jwt.Jwt.withTokenValue("tok")
+                        .header("alg", "none")
+                        .claim("hotel_id", "HTLPERM1")
+                        .claim("uid", "MGR01")
+                        .claim("roles", java.util.List.of("MANAGER"))
+                        .build();
+        when(tenant.hotelId(managerJwt)).thenReturn("HTLPERM1");
+        when(tenant.userId(managerJwt)).thenReturn("MGR01");
+
+        HotelSettingsPatch modeAttempt = new HotelSettingsPatch(
+                null, null, null, null, null, null, null, false, null, null, "ITEM_WISE", null, null, null);
+        ResponseStatusException modeEx = assertThrows(ResponseStatusException.class,
+                () -> controller.updateSettings(managerJwt, "HTLPERM1", modeAttempt));
+        assertEquals(HttpStatus.FORBIDDEN, modeEx.getStatusCode());
+
+        HotelSettingsPatch toggleAttempt = new HotelSettingsPatch(
+                null, null, null, null, null, null, null, false, null, false, null, null, null, null);
+        ResponseStatusException toggleEx = assertThrows(ResponseStatusException.class,
+                () -> controller.updateSettings(managerJwt, "HTLPERM1", toggleAttempt));
+        assertEquals(HttpStatus.FORBIDDEN, toggleEx.getStatusCode());
+    }
 }
