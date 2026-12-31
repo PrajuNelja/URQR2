@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -73,18 +74,45 @@ class HotelKitchenStationServiceTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void disablingStationReassignsItemsAndStaffToAll() {
+    void disablingStationWithAssignedMenuItemsRequiresReassignment() {
         when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq("HTL1"))).thenReturn(5);
         when(jdbc.query(contains("WHERE hotel_id = ? AND code = ?"), any(RowMapper.class),
                 eq("HTL1"), eq("TANDOOR")))
                 .thenReturn(List.of(new HotelKitchenStationService.StationDto("TANDOOR", "Tandoor", true, 50)));
+        when(jdbc.queryForObject(contains("FROM staff_user"), eq(Boolean.class), eq("HTL1"), eq("TANDOOR")))
+                .thenReturn(false);
+        when(jdbc.queryForObject(contains("FROM menu_item"), eq(Boolean.class), eq("HTL1"), eq("TANDOOR")))
+                .thenReturn(true);
+
+        ResponseStatusException conflict = assertThrows(ResponseStatusException.class,
+                () -> service.updateStation("HTL1", "TANDOOR", null, false));
+
+        assertEquals(HttpStatus.CONFLICT, conflict.getStatusCode());
+        verify(jdbc, never()).update(contains("UPDATE menu_item"), any(Object[].class));
+        verify(jdbc, never()).update(contains("UPDATE staff_user"), any(Object[].class));
+        verify(jdbc, never()).update(contains("UPDATE hotel_kitchen_station"), any(Object[].class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void disablingUnassignedStationIsAllowed() {
+        when(jdbc.queryForObject(contains("count(*)"), eq(Integer.class), eq("HTL1"))).thenReturn(5);
+        when(jdbc.query(contains("WHERE hotel_id = ? AND code = ?"), any(RowMapper.class),
+                eq("HTL1"), eq("TANDOOR")))
+                .thenReturn(List.of(new HotelKitchenStationService.StationDto("TANDOOR", "Tandoor", true, 50)));
+        when(jdbc.queryForObject(contains("FROM staff_user"), eq(Boolean.class), eq("HTL1"), eq("TANDOOR")))
+                .thenReturn(false);
+        when(jdbc.queryForObject(contains("FROM menu_item"), eq(Boolean.class), eq("HTL1"), eq("TANDOOR")))
+                .thenReturn(false);
+        when(jdbc.queryForObject(contains("FROM order_item"), eq(Boolean.class), eq("HTL1"), eq("TANDOOR")))
+                .thenReturn(false);
 
         HotelKitchenStationService.StationDto updated =
                 service.updateStation("HTL1", "TANDOOR", null, false);
 
         assertEquals(false, updated.active());
-        verify(jdbc).update(contains("UPDATE menu_item"), eq("HTL1"), eq("TANDOOR"));
-        verify(jdbc).update(contains("UPDATE staff_user"), eq("HTL1"), eq("TANDOOR"));
+        verify(jdbc).update(contains("UPDATE hotel_kitchen_station"), eq("Tandoor"), eq(false),
+                eq("HTL1"), eq("TANDOOR"));
     }
 
     @Test

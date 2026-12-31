@@ -25,6 +25,8 @@ const report = {
     discountTotal: 50,
     chairTurns: 4,
     averageChairTurnSeconds: 1860,
+    activeChairCount: 8,
+    turnsPerActiveChair: 0.5,
     tenders: [{ method: "UPI", amount: 900, orderCount: 8 }],
     topItems: [{ key: "ESPRESSO", itemName: "Artisanal Espresso", quantity: 5, salesExTax: 500, taxTotal: 25 }],
   }],
@@ -63,8 +65,9 @@ describe("property group chain analytics", () => {
     expect(await screen.findByTestId("chain-outlet-HOTEL-1")).toBeTruthy();
     expect(screen.getByText("Grand Horizon Main")).toBeTruthy();
     expect(screen.getByText("Artisanal Espresso")).toBeTruthy();
-    expect(screen.getByText("UPI 8 orders")).toBeTruthy();
-    expect(screen.getByText("4 · 31m")).toBeTruthy();
-    expect(screen.getByText(/Reporting uses each outlet’s timezone and business-day cutoff/)).toBeTruthy();
+    expect(screen.getByText("UPI")).toBeTruthy();
+    expect(screen.getByText("8 orders")).toBeTruthy();
+    expect(screen.getByText(/4 · 8 active · 0.50 turns\/chair/)).toBeTruthy();
+    expect(screen.getByText(/Reporting uses each hotel’s timezone and business-day cutoff/)).toBeTruthy();
   });
 });

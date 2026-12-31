@@ -19,7 +19,8 @@ public class CacheConfiguration {
 
     @Bean
     CacheManager cacheManager(RedisConnectionFactory connectionFactory) {
-        RedisCacheConfiguration defaults = RedisCacheConfiguration.defaultCacheConfig()
+        RedisCacheConfiguration defaults = RedisCacheConfiguration.defaultCacheConfig(
+                        CacheConfiguration.class.getClassLoader())
                 .disableCachingNullValues();
 
         return RedisCacheManager.builder(connectionFactory)

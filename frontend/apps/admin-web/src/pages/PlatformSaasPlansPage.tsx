@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, Building2, CreditCard, RefreshCw, Save, ShieldCheck } from "lucide-react";
 import {
   configurePlatformSaasPlan,
+  approvePlatformSaasActivationRequest,
   formatAdminApiError,
   getPlatformHotelChairMultiplier,
   listPlatformHotels,
   listPlatformSaasPlans,
+  listPlatformSaasActivationRequests,
+  rejectPlatformSaasActivationRequest,
   setPlatformHotelChairMultiplier,
   type SaasPlan,
 } from "../lib/adminApi";
@@ -28,6 +31,7 @@ interface PlanDraft {
   annualPrice: string;
   maxHotels: string;
   maxActiveChairsPerHotel: string;
+  maxActiveStationsPerHotel: string;
   maxManagersPerHotel: string;
   maxStaffPerHotel: string;
   trialDays: string;
@@ -42,11 +46,13 @@ const emptyDraft: PlanDraft = {
   annualPrice: "",
   maxHotels: "",
   maxActiveChairsPerHotel: "",
+  maxActiveStationsPerHotel: "",
   maxManagersPerHotel: "",
   maxStaffPerHotel: "",
   trialDays: "0",
   enabledModules: ["CUSTOMER_QR", "WAITER_MOBILE", "WAITER_TABLET", "KITCHEN_KDS", "MANAGER_POS"],
 };
+const EMPTY_PLANS: SaasPlan[] = [];
 
 function toRupees(paise: number | null): string {
   return paise == null ? "" : (paise / 100).toFixed(2);
@@ -84,6 +90,7 @@ function draftFromPlan(plan: SaasPlan): PlanDraft {
     annualPrice: toRupees(plan.annualPricePaise),
     maxHotels: plan.maxHotels?.toString() ?? "",
     maxActiveChairsPerHotel: plan.maxActiveChairsPerHotel?.toString() ?? "",
+    maxActiveStationsPerHotel: plan.maxActiveStationsPerHotel?.toString() ?? "",
     maxManagersPerHotel: plan.maxManagersPerHotel?.toString() ?? "",
     maxStaffPerHotel: plan.maxStaffPerHotel?.toString() ?? "",
     trialDays: plan.trialDays.toString(),
@@ -96,11 +103,12 @@ export function PlatformSaasPlansPage() {
   const queryClient = useQueryClient();
   const [selectedCode, setSelectedCode] = useState("");
   const [isNewPlan, setIsNewPlan] = useState(false);
-  const [draft, setDraft] = useState<PlanDraft>(emptyDraft);
+  const [draftOverride, setDraftOverride] = useState<PlanDraft | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedHotelId, setSelectedHotelId] = useState("");
-  const [multiplier, setMultiplier] = useState("1.00");
+  const [multiplierOverride, setMultiplierOverride] = useState<string | null>(null);
+  const [rejectionNotes, setRejectionNotes] = useState<Record<string, string>>({});
 
   const plansQuery = useQuery({
     queryKey: ["admin", "platform", "saas-plans"],
@@ -112,35 +120,51 @@ export function PlatformSaasPlansPage() {
     enabled: isPlatformAdmin,
     queryFn: () => listPlatformHotels({ page: 0, size: 100 }),
   });
+  const activationRequestsQuery = useQuery({
+    queryKey: ["admin", "platform", "saas-activation-requests"],
+    enabled: isPlatformAdmin,
+    queryFn: listPlatformSaasActivationRequests,
+    refetchInterval: 15_000,
+  });
   const hotels = hotelsQuery.data?.content ?? [];
+  const plans = plansQuery.data ?? EMPTY_PLANS;
   const selectedPlan = useMemo(
-    () => plansQuery.data?.find((plan) => plan.planCode === selectedCode),
-    [plansQuery.data, selectedCode],
+    () => plans.find((plan) => plan.planCode === selectedCode) ?? (!isNewPlan ? plans[0] : undefined),
+    [isNewPlan, plans, selectedCode],
   );
-  const selectedHotel = hotels.find((hotel) => hotel.hotelId === selectedHotelId);
-
-  useEffect(() => {
-    if (isNewPlan) return;
-    if (!plansQuery.data?.length) return;
-    if (selectedCode) return;
-    const first = plansQuery.data[0];
-    setSelectedCode(first.planCode);
-    setDraft(draftFromPlan(first));
-  }, [isNewPlan, plansQuery.data, selectedCode]);
-
-  useEffect(() => {
-    if (!selectedHotelId && hotels.length) setSelectedHotelId(hotels[0].hotelId);
-  }, [hotels, selectedHotelId]);
+  const draft = draftOverride ?? (selectedPlan ? draftFromPlan(selectedPlan) : emptyDraft);
+  const activeSelectedHotelId = selectedHotelId || hotels[0]?.hotelId || "";
+  const selectedHotel = hotels.find((hotel) => hotel.hotelId === activeSelectedHotelId);
 
   const quotaQuery = useQuery({
-    queryKey: ["admin", "platform", "saas-chair-quota", selectedHotelId],
-    enabled: isPlatformAdmin && Boolean(selectedHotelId),
-    queryFn: () => getPlatformHotelChairMultiplier(selectedHotelId),
+    queryKey: ["admin", "platform", "saas-chair-quota", activeSelectedHotelId],
+    enabled: isPlatformAdmin && Boolean(activeSelectedHotelId),
+    queryFn: () => getPlatformHotelChairMultiplier(activeSelectedHotelId),
   });
+  const multiplier = multiplierOverride ?? quotaQuery.data?.chairQuotaMultiplier.toFixed(2) ?? "1.00";
 
-  useEffect(() => {
-    if (quotaQuery.data) setMultiplier(quotaQuery.data.chairQuotaMultiplier.toFixed(2));
-  }, [quotaQuery.data]);
+  const reviewActivationMutation = useMutation({
+    mutationFn: async (input: { requestId: string; decision: "approve" | "reject" }) => {
+      if (input.decision === "approve") return approvePlatformSaasActivationRequest(input.requestId);
+      const note = rejectionNotes[input.requestId]?.trim();
+      if (!note) throw new Error("Enter a reason before rejecting this request.");
+      return rejectPlatformSaasActivationRequest(input.requestId, note);
+    },
+    onSuccess: async (result) => {
+      setFormError(null);
+      setNotice(result.status === "APPROVED"
+        ? `${result.planName} approved for ${result.selectedHotels.length} selected hotel(s).`
+        : `${result.planName} request rejected.`);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "platform", "saas-activation-requests"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "platform", "saas-plans"] }),
+      ]);
+    },
+    onError: (error) => {
+      setNotice(null);
+      setFormError(formatAdminApiError(error));
+    },
+  });
 
   const savePlanMutation = useMutation({
     mutationFn: async (publish: boolean) => {
@@ -157,6 +181,7 @@ export function PlatformSaasPlansPage() {
         annualPricePaise: parseRupees(draft.annualPrice, "Annual price", false),
         maxHotels: parsePositiveLimit(draft.maxHotels, "Hotel allowance"),
         maxActiveChairsPerHotel: parsePositiveLimit(draft.maxActiveChairsPerHotel, "Chair allowance per hotel"),
+        maxActiveStationsPerHotel: parsePositiveLimit(draft.maxActiveStationsPerHotel, "Kitchen station allowance per hotel"),
         maxManagersPerHotel: parsePositiveLimit(draft.maxManagersPerHotel, "Manager allowance per hotel"),
         maxStaffPerHotel: parsePositiveLimit(draft.maxStaffPerHotel, "Staff allowance per hotel"),
         trialDays,
@@ -168,13 +193,13 @@ export function PlatformSaasPlansPage() {
       setFormError(null);
       setNotice(plan.published
         ? plan.razorpayMonthlyPlanId && plan.razorpayConfigured
-          ? `${plan.displayName} is published to property owners with Razorpay checkout enabled.`
-          : `${plan.displayName} is published to property owners. Razorpay checkout will be enabled after provider credentials are configured.`
+          ? `${plan.displayName} is published; its price and usage limits take effect immediately (${new Date().toLocaleString("en-IN")}). Razorpay checkout is enabled.`
+          : `${plan.displayName} is published; its price and usage limits take effect immediately (${new Date().toLocaleString("en-IN")}). Razorpay checkout will be enabled after provider credentials are configured.`
         : `${plan.displayName} draft saved.`);
       setSelectedCode(plan.planCode);
       setIsNewPlan(false);
       await queryClient.invalidateQueries({ queryKey: ["admin", "platform", "saas-plans"] });
-      setDraft(draftFromPlan(plan));
+      setDraftOverride(draftFromPlan(plan));
     },
     onError: (error) => {
       setNotice(null);
@@ -188,12 +213,12 @@ export function PlatformSaasPlansPage() {
       if (!Number.isFinite(parsed) || parsed < 0.25 || parsed > 10) {
         throw new Error("Chair multiplier must be between 0.25 and 10.00.");
       }
-      return setPlatformHotelChairMultiplier(selectedHotelId, parsed);
+      return setPlatformHotelChairMultiplier(activeSelectedHotelId, parsed);
     },
     onSuccess: async () => {
       setFormError(null);
       setNotice("Hotel chair allowance multiplier saved.");
-      await queryClient.invalidateQueries({ queryKey: ["admin", "platform", "saas-chair-quota", selectedHotelId] });
+      await queryClient.invalidateQueries({ queryKey: ["admin", "platform", "saas-chair-quota", activeSelectedHotelId] });
     },
     onError: (error) => {
       setNotice(null);
@@ -204,25 +229,25 @@ export function PlatformSaasPlansPage() {
   const choosePlan = (plan: SaasPlan) => {
     setSelectedCode(plan.planCode);
     setIsNewPlan(false);
-    setDraft(draftFromPlan(plan));
+    setDraftOverride(draftFromPlan(plan));
     setFormError(null);
     setNotice(null);
   };
 
   const updateDraft = <K extends keyof PlanDraft>(key: K, value: PlanDraft[K]) => {
-    setDraft((previous) => ({ ...previous, [key]: value }));
+    setDraftOverride((previous) => ({ ...(previous ?? draft), [key]: value }));
   };
 
   if (!isPlatformAdmin) {
     return <div className="mx-auto max-w-5xl rounded-2xl border border-(--urqr-border) bg-(--urqr-surface) p-6 text-sm text-(--urqr-text-secondary)">SaaS plan administration is available to platform administrators.</div>;
   }
 
-  if (plansQuery.isLoading || hotelsQuery.isLoading) {
+  if (plansQuery.isLoading || hotelsQuery.isLoading || activationRequestsQuery.isLoading) {
     return <div className="mx-auto max-w-6xl rounded-2xl border border-(--urqr-border) bg-(--urqr-surface) p-8 text-sm text-(--urqr-text-secondary)">Loading SaaS plans and hotel chair summaries…</div>;
   }
 
-  if (plansQuery.error || hotelsQuery.error) {
-    return <div className="mx-auto max-w-6xl rounded-2xl border border-red-300 bg-red-50 p-6 text-sm font-semibold text-red-800">{formatAdminApiError(plansQuery.error ?? hotelsQuery.error)}<button className="ml-4 underline" onClick={() => { void plansQuery.refetch(); void hotelsQuery.refetch(); }}>Retry</button></div>;
+  if (plansQuery.error || hotelsQuery.error || activationRequestsQuery.error) {
+    return <div className="mx-auto max-w-6xl rounded-2xl border border-red-300 bg-red-50 p-6 text-sm font-semibold text-red-800">{formatAdminApiError(plansQuery.error ?? hotelsQuery.error ?? activationRequestsQuery.error)}<button className="ml-4 underline" onClick={() => { void plansQuery.refetch(); void hotelsQuery.refetch(); void activationRequestsQuery.refetch(); }}>Retry</button></div>;
   }
 
   return (
@@ -241,13 +266,43 @@ export function PlatformSaasPlansPage() {
       {formError && <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-800">{formError}</p>}
       {notice && <p role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">{notice}</p>}
 
+      <section className="rounded-2xl border border-(--urqr-border) bg-(--urqr-surface) p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="text-lg font-bold">Test plan activation requests</h2><p className="mt-1 text-sm text-(--urqr-text-secondary)">Review the property owner’s hotel and station selection. Approval activates the plan only for those hotels.</p></div>
+          <button type="button" onClick={() => void activationRequestsQuery.refetch()} className="inline-flex items-center gap-2 rounded-lg border border-(--urqr-border-strong) px-3 py-2 text-xs font-bold"><RefreshCw className="h-4 w-4" />Refresh requests</button>
+        </div>
+        {(activationRequestsQuery.data ?? []).length === 0 ? <p className="mt-4 rounded-lg bg-(--urqr-surface-alt) p-4 text-sm text-(--urqr-text-secondary)">No pending test activation requests.</p> : <div className="mt-4 grid gap-3">
+          {(activationRequestsQuery.data ?? []).map((request) => {
+            const requestPlan = plansQuery.data?.find((plan) => plan.planCode === request.planCode);
+            const busy = reviewActivationMutation.isPending && reviewActivationMutation.variables?.requestId === request.requestId;
+            return <article key={request.requestId} className="rounded-xl border border-(--urqr-border) p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div><h3 className="font-bold">{request.planName} · {request.billingInterval.toLowerCase()}</h3><p className="mt-1 text-xs text-(--urqr-text-secondary)">{request.groupName} · requested by {request.requestedBy} · {new Date(request.createdAt).toLocaleString("en-IN")}</p></div>
+                <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">Pending approval</span>
+              </div>
+              <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                {request.selectedHotels.map((hotel) => <li key={hotel.hotelId} className="rounded-lg bg-(--urqr-surface-alt) p-3 text-sm"><strong>{hotel.hotelName}</strong><div className="mt-1 text-xs text-(--urqr-text-secondary)">{hotel.stations.length ? hotel.stations.map((station) => station.label).join(", ") : "No kitchen stations selected"}</div></li>)}
+              </ul>
+              {!requestPlan?.manualPlanActivationEnabled && <p className="mt-3 text-xs font-semibold text-amber-800">Manual approval is disabled in this environment. Enable the test activation feature before approving.</p>}
+              <label className="mt-3 block text-xs font-semibold">Rejection reason (required only when rejecting)
+                <textarea value={rejectionNotes[request.requestId] ?? ""} onChange={(event) => setRejectionNotes((previous) => ({ ...previous, [request.requestId]: event.target.value }))} maxLength={500} rows={2} className="mt-1 w-full rounded-lg border border-(--urqr-border-strong) bg-white px-3 py-2 text-sm font-normal" />
+              </label>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" disabled={busy || !requestPlan?.manualPlanActivationEnabled} onClick={() => reviewActivationMutation.mutate({ requestId: request.requestId, decision: "approve" })} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{busy && reviewActivationMutation.variables?.decision === "approve" ? "Approving…" : "Approve and activate"}</button>
+                <button type="button" disabled={busy || !(rejectionNotes[request.requestId]?.trim())} onClick={() => reviewActivationMutation.mutate({ requestId: request.requestId, decision: "reject" })} className="rounded-lg border border-red-300 px-4 py-2 text-sm font-bold text-red-800 disabled:opacity-50">{busy && reviewActivationMutation.variables?.decision === "reject" ? "Rejecting…" : "Reject request"}</button>
+              </div>
+            </article>;
+          })}
+        </div>}
+      </section>
+
       <section className="grid gap-5 xl:grid-cols-[0.8fr_1.2fr]">
         <div className="rounded-2xl border border-(--urqr-border) bg-(--urqr-surface) p-5">
-          <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Plan catalog</h2><p className="mt-1 text-xs text-(--urqr-text-secondary)">Published plans appear to property owners.</p></div><button type="button" onClick={() => { setSelectedCode(""); setIsNewPlan(true); setDraft({ ...emptyDraft, planCode: "" }); setFormError(null); setNotice(null); }} className="rounded-lg border border-(--urqr-border-strong) px-3 py-2 text-xs font-bold">New plan</button></div>
+          <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Plan catalog</h2><p className="mt-1 text-xs text-(--urqr-text-secondary)">Published plans appear to property owners.</p></div><button type="button" onClick={() => { setSelectedCode(""); setIsNewPlan(true); setDraftOverride({ ...emptyDraft, planCode: "" }); setFormError(null); setNotice(null); }} className="rounded-lg border border-(--urqr-border-strong) px-3 py-2 text-xs font-bold">New plan</button></div>
           <div className="mt-4 flex flex-col gap-2">
-            {(plansQuery.data ?? []).map((plan) => <button key={plan.planCode} type="button" onClick={() => choosePlan(plan)} className={`rounded-xl border p-3 text-left ${selectedCode === plan.planCode ? "border-(--urqr-primary) bg-(--urqr-surface-alt) ring-1 ring-(--urqr-primary)" : "border-(--urqr-border) hover:border-(--urqr-primary)"}`}>
+            {plans.map((plan) => <button key={plan.planCode} type="button" onClick={() => choosePlan(plan)} className={`rounded-xl border p-3 text-left ${(selectedCode || selectedPlan?.planCode) === plan.planCode ? "border-(--urqr-primary) bg-(--urqr-surface-alt) ring-1 ring-(--urqr-primary)" : "border-(--urqr-border) hover:border-(--urqr-primary)"}`}>
               <div className="flex items-center justify-between gap-2"><span className="font-bold">{plan.displayName}</span><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${plan.published ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>{plan.published ? plan.razorpayMonthlyPlanId && plan.razorpayConfigured ? "Published" : "Published · payment setup" : "Draft"}</span></div>
-              <p className="mt-1 text-[11px] text-(--urqr-text-muted)">{plan.planCode} · {plan.maxHotels == null ? "unlimited hotels" : `${plan.maxHotels} hotels`} · {plan.maxActiveChairsPerHotel == null ? "unlimited chairs per hotel" : `${plan.maxActiveChairsPerHotel} chairs per hotel`} · {plan.maxManagersPerHotel == null ? "unlimited managers per hotel" : `${plan.maxManagersPerHotel} managers per hotel`} · {plan.maxStaffPerHotel == null ? "unlimited staff per hotel" : `${plan.maxStaffPerHotel} staff per hotel`}</p>
+              <p className="mt-1 text-[11px] text-(--urqr-text-muted)">{plan.planCode} · {plan.maxHotels == null ? "unlimited hotels" : `${plan.maxHotels} hotels`} · {plan.maxActiveChairsPerHotel == null ? "unlimited chairs per hotel" : `${plan.maxActiveChairsPerHotel} chairs per hotel`} · {plan.maxActiveStationsPerHotel == null ? "unlimited stations per hotel" : `${plan.maxActiveStationsPerHotel} stations per hotel`} · {plan.maxManagersPerHotel == null ? "unlimited managers per hotel" : `${plan.maxManagersPerHotel} managers per hotel`} · {plan.maxStaffPerHotel == null ? "unlimited staff per hotel" : `${plan.maxStaffPerHotel} staff per hotel`}</p>
             </button>)}
             {!plansQuery.data?.length && <p className="rounded-lg bg-(--urqr-surface-alt) p-3 text-sm text-(--urqr-text-secondary)">No plans are configured yet.</p>}
           </div>
@@ -262,6 +317,7 @@ export function PlatformSaasPlansPage() {
             <Field label="Annual taxable price (₹), optional"><input inputMode="decimal" value={draft.annualPrice} onChange={(event) => updateDraft("annualPrice", event.target.value)} placeholder="Leave blank to disable annual billing" className={inputClass} /></Field>
             <Field label="Hotel allowance, blank = unlimited"><input inputMode="numeric" value={draft.maxHotels} onChange={(event) => updateDraft("maxHotels", event.target.value)} placeholder="e.g. 3" className={inputClass} /></Field>
             <Field label="Active chairs per hotel, blank = unlimited"><input inputMode="numeric" value={draft.maxActiveChairsPerHotel} onChange={(event) => updateDraft("maxActiveChairsPerHotel", event.target.value)} placeholder="e.g. 40" className={inputClass} /></Field>
+            <Field label="Active kitchen stations per hotel, blank = unlimited"><input inputMode="numeric" value={draft.maxActiveStationsPerHotel} onChange={(event) => updateDraft("maxActiveStationsPerHotel", event.target.value)} placeholder="e.g. 6" className={inputClass} /></Field>
             <Field label="Active managers per hotel, blank = unlimited"><input inputMode="numeric" value={draft.maxManagersPerHotel} onChange={(event) => updateDraft("maxManagersPerHotel", event.target.value)} placeholder="e.g. 3" className={inputClass} /></Field>
             <Field label="Active staff per hotel (excluding managers), blank = unlimited"><input inputMode="numeric" value={draft.maxStaffPerHotel} onChange={(event) => updateDraft("maxStaffPerHotel", event.target.value)} placeholder="e.g. 20" className={inputClass} /></Field>
             <Field label="Trial days (0–90)"><input inputMode="numeric" value={draft.trialDays} onChange={(event) => updateDraft("trialDays", event.target.value)} className={inputClass} /></Field>
@@ -273,7 +329,7 @@ export function PlatformSaasPlansPage() {
               {MODULES.map(([value, label]) => <label key={value} className="flex items-center gap-2 rounded-lg bg-(--urqr-surface-alt) px-3 py-2 text-sm"><input type="checkbox" checked={draft.enabledModules.includes(value)} onChange={(event) => updateDraft("enabledModules", event.target.checked ? [...draft.enabledModules, value] : draft.enabledModules.filter((item) => item !== value))} className="accent-(--urqr-primary)" />{label}</label>)}
             </div>
           </fieldset>
-          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950"><strong>Razorpay plan behavior:</strong> publishing creates a provider plan when an interval price changes. Existing subscriptions keep their current provider price until a plan change or renewal update is processed. Re-saving unchanged prices reuses their provider plan IDs.</div>
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950"><strong>Effective date and impact:</strong> published price and limit edits take effect as soon as this save succeeds. Existing accounts and chair sessions are preserved, but new usage can be blocked by a lower limit. Changes and old/new limits are recorded in the platform audit log; review each property group’s usage page for any over-limit hotels. <strong>Razorpay:</strong> publishing creates a provider plan when an interval price changes. Existing subscriptions keep their current provider price until a plan change or renewal update is processed.</div>
           <div className="mt-5 flex flex-wrap gap-2">
             {!selectedPlan?.published && <button type="button" disabled={savePlanMutation.isPending} onClick={() => savePlanMutation.mutate(false)} className="inline-flex items-center gap-2 rounded-lg border border-(--urqr-border-strong) px-4 py-2.5 text-sm font-bold disabled:opacity-50"><Save className="h-4 w-4" />Save draft</button>}
             <button type="button" disabled={savePlanMutation.isPending} onClick={() => savePlanMutation.mutate(true)} className="inline-flex items-center gap-2 rounded-lg bg-(--urqr-primary) px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"><CreditCard className="h-4 w-4" />{savePlanMutation.isPending ? "Saving…" : selectedPlan?.published ? "Save & publish update" : "Publish plan"}</button>
@@ -284,9 +340,9 @@ export function PlatformSaasPlansPage() {
       <section className="rounded-2xl border border-(--urqr-border) bg-(--urqr-surface) p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3"><div><div className="flex items-center gap-2"><Building2 className="h-5 w-5 text-(--urqr-primary)" /><h2 className="text-lg font-bold">Outlet chair quota multiplier</h2></div><p className="mt-1 text-sm text-(--urqr-text-secondary)">Multiply the selected plan’s active chair allowance for one hotel outlet. Use 1.00 for the plan default.</p></div><ShieldCheck className="h-5 w-5 shrink-0 text-(--urqr-primary)" /></div>
         <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px_auto] sm:items-end">
-          <Field label="Hotel outlet"><select value={selectedHotelId} onChange={(event) => setSelectedHotelId(event.target.value)} className={inputClass}><option value="">Select a hotel</option>{hotels.map((hotel) => <option key={hotel.hotelId} value={hotel.hotelId}>{hotel.name} · {hotel.activeChairCount} active chairs · {hotel.status}</option>)}</select></Field>
-          <Field label="Chair multiplier (0.25–10.00)"><input inputMode="decimal" value={multiplier} onChange={(event) => setMultiplier(event.target.value)} className={inputClass} /></Field>
-          <button type="button" disabled={!selectedHotelId || quotaMutation.isPending || quotaQuery.isLoading} onClick={() => quotaMutation.mutate()} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-(--urqr-primary) px-4 text-sm font-bold text-white disabled:opacity-50"><RefreshCw className="h-4 w-4" />Save multiplier</button>
+          <Field label="Hotel outlet"><select value={activeSelectedHotelId} onChange={(event) => { setSelectedHotelId(event.target.value); setMultiplierOverride(null); }} className={inputClass}><option value="">Select a hotel</option>{hotels.map((hotel) => <option key={hotel.hotelId} value={hotel.hotelId}>{hotel.name} · {hotel.activeChairCount} active chairs · {hotel.status}</option>)}</select></Field>
+          <Field label="Chair multiplier (0.25–10.00)"><input inputMode="decimal" value={multiplier} onChange={(event) => setMultiplierOverride(event.target.value)} className={inputClass} /></Field>
+          <button type="button" disabled={!activeSelectedHotelId || quotaMutation.isPending || quotaQuery.isLoading} onClick={() => quotaMutation.mutate()} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-(--urqr-primary) px-4 text-sm font-bold text-white disabled:opacity-50"><RefreshCw className="h-4 w-4" />Save multiplier</button>
         </div>
         {selectedHotel && <p className="mt-3 text-xs text-(--urqr-text-muted)">{selectedHotel.name} currently has {selectedHotel.activeChairCount} active chairs. The multiplier is stored only for hotels linked to a property group.</p>}
       </section>

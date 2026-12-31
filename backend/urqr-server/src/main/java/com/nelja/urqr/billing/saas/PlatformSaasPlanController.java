@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -36,6 +37,27 @@ public class PlatformSaasPlanController {
     @Operation(summary = "List configured SaaS plans, including unpublished drafts")
     public List<SaasSubscriptionService.PlanView> plans() { return billing.platformPlans(); }
 
+    @GetMapping("/activation-requests")
+    @Operation(summary = "List pending no-Razorpay plan activation requests")
+    public List<SaasSubscriptionService.PlanActivationRequestView> activationRequests() {
+        return billing.pendingPlanActivationRequests();
+    }
+
+    @PutMapping("/activation-requests/{requestId}/approve")
+    @Operation(summary = "Approve a test plan request for its selected hotels and stations")
+    public SaasSubscriptionService.PlanActivationRequestView approveActivationRequest(
+            @PathVariable UUID requestId, @AuthenticationPrincipal Jwt jwt) {
+        return billing.approvePlanActivationRequest(requestId, tenant.userId(jwt));
+    }
+
+    @PutMapping("/activation-requests/{requestId}/reject")
+    @Operation(summary = "Reject a test plan request with a reason")
+    public SaasSubscriptionService.PlanActivationRequestView rejectActivationRequest(
+            @PathVariable UUID requestId, @Valid @RequestBody PlanActivationRejectionRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return billing.rejectPlanActivationRequest(requestId, tenant.userId(jwt), request.note());
+    }
+
     @PutMapping("/{planCode}")
     @Operation(summary = "Configure or publish a SaaS plan and its Razorpay billing intervals")
     public SaasSubscriptionService.PlanView configure(@PathVariable String planCode,
@@ -60,4 +82,5 @@ public class PlatformSaasPlanController {
 
     public record HotelQuotaRequest(BigDecimal chairQuotaMultiplier) { }
     public record HotelQuotaView(String hotelId, BigDecimal chairQuotaMultiplier) { }
+    public record PlanActivationRejectionRequest(@NotBlank String note) { }
 }

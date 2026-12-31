@@ -10,9 +10,14 @@ import com.nelja.urqr.common.access.SaasEntitlementProvider;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -39,6 +44,11 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
     private static final int GST_BPS = 1800;
     private static final String SAC_CODE = "998314";
     private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() { };
+    private static final List<StationOption> DEFAULT_STATIONS = List.of(
+            new StationOption("HOT_KITCHEN", "Hot Kitchen"),
+            new StationOption("GRILL", "Grill"),
+            new StationOption("BEVERAGES", "Beverages"),
+            new StationOption("DESSERTS", "Desserts"));
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
@@ -117,10 +127,11 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
             jdbc.update("""
                     INSERT INTO saas_plan
                       (plan_code, display_name, description, monthly_price_paise, annual_price_paise,
-                       max_hotels, max_active_chairs_per_hotel, max_managers_per_hotel, max_staff_per_hotel,
+                       max_hotels, max_active_chairs_per_hotel, max_active_stations_per_hotel,
+                       max_managers_per_hotel, max_staff_per_hotel,
                        trial_days, enabled_modules,
                        razorpay_monthly_plan_id, razorpay_annual_plan_id, published, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, clock_timestamp())
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, clock_timestamp())
                     ON CONFLICT (plan_code) DO UPDATE SET
                       display_name = EXCLUDED.display_name,
                       description = EXCLUDED.description,
@@ -128,6 +139,7 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                       annual_price_paise = EXCLUDED.annual_price_paise,
                       max_hotels = EXCLUDED.max_hotels,
                       max_active_chairs_per_hotel = EXCLUDED.max_active_chairs_per_hotel,
+                      max_active_stations_per_hotel = EXCLUDED.max_active_stations_per_hotel,
                       max_managers_per_hotel = EXCLUDED.max_managers_per_hotel,
                       max_staff_per_hotel = EXCLUDED.max_staff_per_hotel,
                       trial_days = EXCLUDED.trial_days,
@@ -138,7 +150,8 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                       updated_at = clock_timestamp()
                     """, planCode, request.displayName().trim(), safeDescription(request.description()),
                     request.monthlyPricePaise(), request.annualPricePaise(), request.maxHotels(),
-                    request.maxActiveChairsPerHotel(), request.maxManagersPerHotel(), request.maxStaffPerHotel(),
+                    request.maxActiveChairsPerHotel(), request.maxActiveStationsPerHotel(),
+                    request.maxManagersPerHotel(), request.maxStaffPerHotel(),
                     request.trialDays(), modules,
                     monthlyPlanId, annualPlanId, request.published());
             if (request.published() && monthlyPlanId != null && !monthlyPlanId.isBlank()) {
@@ -155,7 +168,8 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                         VALUES (?, ?, 'ANNUAL', ?) ON CONFLICT (provider_plan_id) DO NOTHING
                         """, annualPlanId, planCode, request.annualPricePaise());
             }
-            auditPlatformPlan(actorId, planCode, request.published() ? "PLAN_PUBLISHED" : "PLAN_CONFIGURED");
+            auditPlatformPlan(actorId, planCode, request.published() ? "PLAN_PUBLISHED" : "PLAN_CONFIGURED",
+                    existing, request);
             if (request.published()) {
                 List<String> subscribedGroups = jdbc.queryForList(
                         "SELECT hotel_group_id FROM saas_subscription WHERE plan_code = ? ORDER BY hotel_group_id",
@@ -192,7 +206,7 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                            sub.current_period_start, sub.current_period_end,
                            sub.trial_ends_at, sub.grace_ends_at, sub.cancel_at_period_end,
                            sub.pending_plan_code, sub.pending_interval, sub.checkout_url, sub.version,
-                           plan.max_hotels, plan.max_active_chairs_per_hotel,
+                            plan.max_hotels, plan.max_active_chairs_per_hotel, plan.max_active_stations_per_hotel,
                            plan.max_managers_per_hotel, plan.max_staff_per_hotel
                       FROM saas_subscription sub JOIN saas_plan plan ON plan.plan_code = sub.plan_code
                      WHERE sub.hotel_group_id = ?
@@ -218,13 +232,372 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                     """, (rs, row) -> new DunningNotice(rs.getObject("id", UUID.class).toString(),
                     rs.getString("stage"), instant(rs, "due_at"), instant(rs, "displayed_at"),
                     rs.getString("delivery_status")), groupId);
+            PlanActivationRequestView latestPlanActivationRequest = loadLatestPlanActivationRequest(groupId);
             int activeChairs = jdbc.queryForObject("""
                     SELECT count(*) FROM dining_chair chair JOIN hotel hotel_row ON hotel_row.id = chair.hotel_id
                      WHERE hotel_row.hotel_group_id = ? AND chair.active
                     """, Integer.class, groupId);
             return new BillingOverview(groupId, groupName, profile, subscription, quotas, invoices, notices,
-                    activeChairs, GST_BPS, SAC_CODE);
+                    activeChairs, GST_BPS, SAC_CODE, latestPlanActivationRequest);
         });
+    }
+
+    /** Records a no-Razorpay plan request. Limits and selections are reviewed before entitlements change. */
+    public PlanActivationRequestView requestPlanActivation(String groupId, String actorId,
+            PlanActivationRequestSubmission request) {
+        if (!manualPlanActivationEnabled) {
+            throw conflict("Test plan requests are disabled in this environment");
+        }
+        if (request == null || request.hotelSelections() == null) {
+            throw bad("Select at least one hotel for the plan request");
+        }
+        String planCode = normalizePlanCode(request.planCode());
+        String interval = normalizeInterval(request.billingInterval());
+        return tx(() -> {
+            rls.bindHotelGroup(groupId);
+            String groupStatus = jdbc.query("SELECT status FROM hotel_group WHERE id = ? FOR UPDATE",
+                    rs -> rs.next() ? rs.getString(1) : null, groupId);
+            if (groupStatus == null) throw missing("Property group not found");
+            if (!"ACTIVE".equals(groupStatus)) throw conflict("Property group is suspended");
+            PlanView plan = requirePublishedPlan(planCode);
+            requirePlanPrice(plan, interval);
+            assertManualSubscriptionAllowed(groupId);
+            if (hasPendingPlanActivationRequest(groupId)) {
+                throw conflict("A plan activation request is already waiting for platform admin review");
+            }
+
+            List<PlanHotelSelectionView> selections = validatePlanHotelSelections(
+                    groupId, plan, request.hotelSelections());
+            UUID requestId = UUID.randomUUID();
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("requestType", "TEST_PLAN_ACTIVATION");
+            details.put("planCode", plan.planCode());
+            details.put("planName", plan.displayName());
+            details.put("billingInterval", interval);
+            details.put("selectedHotels", selections);
+            jdbc.update("""
+                    INSERT INTO saas_audit_record (id, hotel_group_id, actor_id, action, details)
+                    VALUES (?, ?, ?, 'PLAN_ACTIVATION_REQUESTED', CAST(? AS jsonb))
+                    """, requestId, groupId, actorId, writeJson(details));
+            return loadPlanActivationRequest(groupId, requestId);
+        });
+    }
+
+    /** Platform admin approval is the only path that activates a no-Razorpay test plan. */
+    public PlanActivationRequestView approvePlanActivationRequest(UUID requestId, String actorId) {
+        if (!manualPlanActivationEnabled) {
+            throw conflict("Test plan activation is disabled in this environment");
+        }
+        if (requestId == null) throw bad("Plan activation request id is required");
+        return tx(() -> {
+            rls.allowPlatformAdministration();
+            PlanActivationRequestRecord request = jdbc.query("""
+                    SELECT id, hotel_group_id, actor_id, created_at, details
+                      FROM saas_audit_record
+                     WHERE id = ? AND action = 'PLAN_ACTIVATION_REQUESTED'
+                     FOR UPDATE
+                    """, rs -> rs.next() ? activationRequestRecord(rs) : null, requestId);
+            if (request == null) throw missing("Plan activation request not found");
+
+            rls.bindHotelGroup(request.hotelGroupId());
+            if (hasPlanActivationDecision(request.hotelGroupId(), requestId)) {
+                throw conflict("This plan activation request has already been reviewed");
+            }
+            String groupStatus = jdbc.query("SELECT status FROM hotel_group WHERE id = ? FOR UPDATE",
+                    rs -> rs.next() ? rs.getString(1) : null, request.hotelGroupId());
+            if (!"ACTIVE".equals(groupStatus)) throw conflict("Property group is suspended");
+
+            Map<String, Object> details = request.details();
+            String planCode = normalizePlanCode(String.valueOf(details.get("planCode")));
+            String interval = normalizeInterval(String.valueOf(details.get("billingInterval")));
+            PlanView plan = requirePublishedPlan(planCode);
+            Long baseAmount = requirePlanPrice(plan, interval);
+            List<PlanHotelSelectionView> selections = selectedHotelsFromDetails(details);
+            List<PlanHotelSelectionRequest> submittedSelections = selections.stream()
+                    .map(selection -> new PlanHotelSelectionRequest(selection.hotelId(),
+                            selection.stations().stream().map(StationOption::code).toList()))
+                    .toList();
+            List<PlanHotelSelectionView> currentSelections = validatePlanHotelSelections(
+                    request.hotelGroupId(), plan, submittedSelections);
+            if (!currentSelections.equals(selections)) {
+                throw conflict("Hotel or station selections changed after the request; ask the owner to submit it again");
+            }
+            assertManualSubscriptionAllowed(request.hotelGroupId());
+
+            jdbc.update("""
+                    INSERT INTO saas_subscription
+                      (hotel_group_id, plan_code, billing_interval, status, provider_subscription_id,
+                       checkout_url, checkout_operation_id, base_amount_paise, current_period_start,
+                       current_period_end, trial_started_at, trial_ends_at, grace_ends_at,
+                       cancel_at_period_end, pending_plan_code, pending_interval,
+                       pending_change_at_period_end, version, updated_at)
+                    VALUES (?, ?, ?, 'ACTIVE', NULL, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL,
+                            FALSE, NULL, NULL, FALSE, 1, clock_timestamp())
+                    ON CONFLICT (hotel_group_id) DO UPDATE SET
+                      plan_code = EXCLUDED.plan_code,
+                      billing_interval = EXCLUDED.billing_interval,
+                      status = 'ACTIVE',
+                      provider_subscription_id = NULL,
+                      checkout_url = NULL,
+                      checkout_operation_id = NULL,
+                      base_amount_paise = EXCLUDED.base_amount_paise,
+                      current_period_start = NULL,
+                      current_period_end = NULL,
+                      trial_started_at = NULL,
+                      trial_ends_at = NULL,
+                      grace_ends_at = NULL,
+                      cancel_at_period_end = FALSE,
+                      pending_plan_code = NULL,
+                      pending_interval = NULL,
+                      pending_change_at_period_end = FALSE,
+                      version = saas_subscription.version + 1,
+                      updated_at = clock_timestamp()
+                    """, request.hotelGroupId(), planCode, interval, baseAmount);
+            Map<String, Object> decision = new LinkedHashMap<>();
+            decision.put("requestId", requestId.toString());
+            decision.put("planCode", planCode);
+            decision.put("billingInterval", interval);
+            decision.put("selectedHotels", currentSelections);
+            auditGroup(request.hotelGroupId(), actorId, "PLAN_ACTIVATION_APPROVED", decision);
+            reconcileChairLocks(request.hotelGroupId());
+            propagateEntitlements(request.hotelGroupId());
+            return loadPlanActivationRequest(request.hotelGroupId(), requestId);
+        });
+    }
+
+    public PlanActivationRequestView rejectPlanActivationRequest(UUID requestId, String actorId, String reason) {
+        if (requestId == null) throw bad("Plan activation request id is required");
+        String note = bounded(reason, 500, "Rejection reason", false);
+        return tx(() -> {
+            rls.allowPlatformAdministration();
+            PlanActivationRequestRecord request = jdbc.query("""
+                    SELECT id, hotel_group_id, actor_id, created_at, details
+                      FROM saas_audit_record
+                     WHERE id = ? AND action = 'PLAN_ACTIVATION_REQUESTED'
+                     FOR UPDATE
+                    """, rs -> rs.next() ? activationRequestRecord(rs) : null, requestId);
+            if (request == null) throw missing("Plan activation request not found");
+            rls.bindHotelGroup(request.hotelGroupId());
+            if (hasPlanActivationDecision(request.hotelGroupId(), requestId)) {
+                throw conflict("This plan activation request has already been reviewed");
+            }
+            auditGroup(request.hotelGroupId(), actorId, "PLAN_ACTIVATION_REJECTED",
+                    Map.of("requestId", requestId.toString(), "note", note));
+            return loadPlanActivationRequest(request.hotelGroupId(), requestId);
+        });
+    }
+
+    public List<PlanActivationRequestView> pendingPlanActivationRequests() {
+        return tx(() -> {
+            rls.allowPlatformAdministration();
+            return jdbc.query(activationRequestSelect(true, false), this::activationRequestView);
+        });
+    }
+
+    private PlanView requirePublishedPlan(String planCode) {
+        return jdbc.query(planSelect("WHERE plan_code = ? AND published = TRUE"), planMapper(), planCode)
+                .stream().findFirst().orElseThrow(() -> missing("Published SaaS plan not found"));
+    }
+
+    private long requirePlanPrice(PlanView plan, String interval) {
+        Long amount = "ANNUAL".equals(interval) ? plan.annualPricePaise() : plan.monthlyPricePaise();
+        if (amount == null || amount <= 0) throw conflict("The selected plan does not have pricing for this billing interval");
+        return amount;
+    }
+
+    private void assertManualSubscriptionAllowed(String groupId) {
+        SaasSubscriptionState existing = jdbc.query("""
+                SELECT provider_subscription_id, checkout_operation_id, checkout_url
+                  FROM saas_subscription WHERE hotel_group_id = ? FOR UPDATE
+                """, rs -> rs.next() ? new SaasSubscriptionState(rs.getString("provider_subscription_id"),
+                rs.getObject("checkout_operation_id", UUID.class), rs.getString("checkout_url")) : null, groupId);
+        if (existing == null) return;
+        if ((existing.providerSubscriptionId() != null && !existing.providerSubscriptionId().isBlank())
+                || existing.checkoutOperationId() != null
+                || (existing.checkoutUrl() != null && !existing.checkoutUrl().isBlank())) {
+            throw conflict("This group has a Razorpay subscription or checkout; manage its plan through the paid billing flow");
+        }
+    }
+
+    private boolean hasPendingPlanActivationRequest(String groupId) {
+        Boolean pending = jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM saas_audit_record request
+                     WHERE request.hotel_group_id = ? AND request.action = 'PLAN_ACTIVATION_REQUESTED'
+                       AND NOT EXISTS (
+                           SELECT 1 FROM saas_audit_record decision
+                            WHERE decision.hotel_group_id = request.hotel_group_id
+                              AND decision.action IN ('PLAN_ACTIVATION_APPROVED', 'PLAN_ACTIVATION_REJECTED')
+                              AND decision.details->>'requestId' = request.id::text))
+                """, Boolean.class, groupId);
+        return Boolean.TRUE.equals(pending);
+    }
+
+    private boolean hasPlanActivationDecision(String groupId, UUID requestId) {
+        Boolean decided = jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM saas_audit_record
+                     WHERE hotel_group_id = ?
+                       AND action IN ('PLAN_ACTIVATION_APPROVED', 'PLAN_ACTIVATION_REJECTED')
+                       AND details->>'requestId' = ?)
+                """, Boolean.class, groupId, requestId.toString());
+        return Boolean.TRUE.equals(decided);
+    }
+
+    private List<PlanHotelSelectionView> validatePlanHotelSelections(String groupId, PlanView plan,
+            List<PlanHotelSelectionRequest> requested) {
+        if (requested == null || requested.isEmpty()) throw bad("Select at least one hotel for this plan");
+        if (plan.maxHotels() != null && requested.size() > plan.maxHotels()) {
+            throw conflict("Select no more than " + plan.maxHotels() + " hotels for this plan");
+        }
+        boolean includesKitchen = plan.enabledModules().contains("KITCHEN_KDS");
+        Set<String> seenHotels = new HashSet<>();
+        List<PlanHotelSelectionView> selected = new ArrayList<>();
+        for (PlanHotelSelectionRequest hotelRequest : requested) {
+            if (hotelRequest == null || hotelRequest.hotelId() == null || hotelRequest.hotelId().isBlank()) {
+                throw bad("Every selected hotel must have an id");
+            }
+            String hotelId = hotelRequest.hotelId().trim();
+            if (!seenHotels.add(hotelId)) throw bad("A hotel can only be selected once");
+            rls.bindHotelGroup(groupId);
+            HotelSelectionTarget hotel = jdbc.query("""
+                    SELECT id, name, status FROM hotel WHERE id = ? AND hotel_group_id = ?
+                    """, rs -> rs.next() ? new HotelSelectionTarget(rs.getString("id"),
+                    rs.getString("name"), rs.getString("status")) : null, hotelId, groupId);
+            if (hotel == null) throw bad("A selected hotel does not belong to this property group");
+            if (!"ACTIVE".equals(hotel.status())) throw conflict(hotel.name() + " must be active before it can use this plan");
+
+            List<StationOption> activeStations = includesKitchen
+                    ? activeKitchenStations(hotelId) : List.of();
+            Set<String> activeCodes = activeStations.stream().map(StationOption::code)
+                    .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+            LinkedHashSet<String> requestedCodes = new LinkedHashSet<>();
+            if (includesKitchen && hotelRequest.stationCodes() != null) {
+                for (String rawCode : hotelRequest.stationCodes()) {
+                    String code = normalizeStationCode(rawCode);
+                    if (code.isBlank()) continue;
+                    if (!requestedCodes.add(code)) throw bad("A kitchen station can only be selected once per hotel");
+                }
+            }
+            if (includesKitchen && plan.maxActiveStationsPerHotel() != null
+                    && requestedCodes.size() > plan.maxActiveStationsPerHotel()) {
+                throw conflict(hotel.name() + " exceeds the plan's " + plan.maxActiveStationsPerHotel()
+                        + " active station allowance; choose stations and deactivate extras before requesting");
+            }
+            if (includesKitchen && !activeCodes.containsAll(requestedCodes)) {
+                throw conflict("Select only active kitchen stations for " + hotel.name());
+            }
+            if (includesKitchen && !activeCodes.equals(requestedCodes)) {
+                throw conflict("Deactivate unselected stations at " + hotel.name() + " before submitting. Reassign cooks and menu items and finish active station work first.");
+            }
+            List<StationOption> selectedStations = includesKitchen
+                    ? activeStations.stream().filter(station -> requestedCodes.contains(station.code())).toList()
+                    : List.of();
+            selected.add(new PlanHotelSelectionView(hotel.id(), hotel.name(), selectedStations));
+        }
+        rls.bindHotelGroup(groupId);
+        return selected;
+    }
+
+    private List<StationOption> activeKitchenStations(String hotelId) {
+        rls.bindHotel(hotelId);
+        List<StationOption> active = jdbc.query("""
+                SELECT code, label FROM hotel_kitchen_station
+                 WHERE hotel_id = ? AND active = TRUE
+                 ORDER BY sort_order, code
+                """, (rs, row) -> new StationOption(rs.getString("code"), rs.getString("label")), hotelId);
+        Integer configured = jdbc.queryForObject("SELECT count(*) FROM hotel_kitchen_station WHERE hotel_id = ?",
+                Integer.class, hotelId);
+        if (configured == null || configured == 0) return DEFAULT_STATIONS;
+        return active;
+    }
+
+    private String normalizeStationCode(String value) {
+        if (value == null) return "";
+        return value.trim().replace('-', '_').replace(' ', '_').toUpperCase(Locale.ROOT);
+    }
+
+    private List<PlanHotelSelectionView> selectedHotelsFromDetails(Map<String, Object> details) {
+        Object raw = details.get("selectedHotels");
+        if (raw == null) return List.of();
+        try {
+            return mapper.convertValue(raw, new TypeReference<List<PlanHotelSelectionView>>() { });
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("Stored plan activation request has invalid hotel selections", exception);
+        }
+    }
+
+    private PlanActivationRequestRecord activationRequestRecord(ResultSet rs) throws SQLException {
+        return new PlanActivationRequestRecord(rs.getObject("id", UUID.class), rs.getString("hotel_group_id"),
+                rs.getString("actor_id"), instant(rs, "created_at"), readJsonObject(rs.getString("details")));
+    }
+
+    private PlanActivationRequestView activationRequestView(ResultSet rs, int row) throws SQLException {
+        Map<String, Object> details = readJsonObject(rs.getString("details"));
+        String decisionAction = rs.getString("decision_action");
+        String status = decisionAction == null ? "PENDING_ADMIN_APPROVAL"
+                : "PLAN_ACTIVATION_APPROVED".equals(decisionAction) ? "APPROVED" : "REJECTED";
+        String note = null;
+        if (decisionAction != null) {
+            Object rawNote = readJsonObject(rs.getString("decision_details")).get("note");
+            if (rawNote instanceof String noteValue) note = noteValue;
+        }
+        return new PlanActivationRequestView(rs.getObject("request_id", UUID.class).toString(),
+                rs.getString("hotel_group_id"), rs.getString("group_name"), rs.getString("requested_by"),
+                instant(rs, "created_at"), String.valueOf(details.get("planCode")),
+                String.valueOf(details.get("planName")), String.valueOf(details.get("billingInterval")),
+                status, note, selectedHotelsFromDetails(details));
+    }
+
+    private PlanActivationRequestView loadLatestPlanActivationRequest(String groupId) {
+        List<PlanActivationRequestView> requests = jdbc.query(activationRequestSelect(false, true),
+                this::activationRequestView, groupId);
+        return requests.isEmpty() ? null : requests.get(0);
+    }
+
+    private PlanActivationRequestView loadPlanActivationRequest(String groupId, UUID requestId) {
+        PlanActivationRequestView view = jdbc.query(
+                activationRequestSelect(false, false) + " AND request.hotel_group_id = ? AND request.id = ?"
+                        + " ORDER BY request.created_at DESC, request.id DESC LIMIT 1",
+                rs -> rs.next() ? activationRequestView(rs, 0) : null, groupId, requestId);
+        if (view == null) throw missing("Plan activation request not found");
+        return view;
+    }
+
+    private String activationRequestSelect(boolean pendingOnly, boolean groupParameterOnly) {
+        String sql = """
+                SELECT request.id AS request_id, request.hotel_group_id, property_group.name AS group_name,
+                       request.actor_id AS requested_by, request.created_at, request.details,
+                       decision.action AS decision_action, decision.details AS decision_details
+                  FROM saas_audit_record request
+                  JOIN hotel_group property_group ON property_group.id = request.hotel_group_id
+                  LEFT JOIN LATERAL (
+                      SELECT action, details
+                        FROM saas_audit_record decision_row
+                       WHERE decision_row.hotel_group_id = request.hotel_group_id
+                         AND decision_row.action IN ('PLAN_ACTIVATION_APPROVED', 'PLAN_ACTIVATION_REJECTED')
+                         AND decision_row.details->>'requestId' = request.id::text
+                       ORDER BY decision_row.created_at DESC, decision_row.id DESC
+                       LIMIT 1
+                  ) decision ON TRUE
+                 WHERE request.action = 'PLAN_ACTIVATION_REQUESTED'
+                """;
+        if (groupParameterOnly) return sql + " AND request.hotel_group_id = ? ORDER BY request.created_at DESC, request.id DESC LIMIT 1";
+        if (pendingOnly) return sql + " AND decision.action IS NULL ORDER BY request.created_at, request.id LIMIT 200";
+        return sql;
+    }
+
+    private Set<String> activeManualPlanHotelSelection(String groupId, String planCode, String providerSubscriptionId) {
+        if (providerSubscriptionId != null && !providerSubscriptionId.isBlank()) return null;
+        String rawDetails = jdbc.query("""
+                SELECT details FROM saas_audit_record
+                 WHERE hotel_group_id = ? AND action = 'PLAN_ACTIVATION_APPROVED'
+                   AND details->>'planCode' = ?
+                 ORDER BY created_at DESC, id DESC LIMIT 1
+                """, rs -> rs.next() ? rs.getString("details") : null, groupId, planCode);
+        if (rawDetails == null) return null;
+        return selectedHotelsFromDetails(readJsonObject(rawDetails)).stream()
+                .map(PlanHotelSelectionView::hotelId).collect(java.util.stream.Collectors.toSet());
     }
 
     public BillingProfile saveBillingProfile(String groupId, BillingProfileRequest request) {
@@ -310,6 +683,7 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                 if (changed != 1) throw conflict("Checkout changed while Razorpay was processing it; refresh billing details");
                 jdbc.update("UPDATE saas_billing_profile SET provider_customer_id = ?, updated_at = clock_timestamp() "
                         + "WHERE hotel_group_id = ?", finalCustomerId, groupId);
+                if (prepared.trialEndsAt() != null) scheduleTrialReminders(groupId, prepared.trialEndsAt());
                 auditGroup(groupId, actorId, "SUBSCRIPTION_CHECKOUT_CREATED",
                         Map.of("planCode", planCode, "billingInterval", interval));
                 return null;
@@ -478,80 +852,6 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                         : "Razorpay is applying the plan change now");
     }
 
-    /** Applies a published plan without payment for explicitly enabled local testing. */
-    public TestPlanActivationResult activatePlanForTesting(String groupId, String actorId,
-            TestPlanActivationRequest request) {
-        if (!manualPlanActivationEnabled) {
-            throw conflict("Direct plan activation is disabled in this environment");
-        }
-        if (request == null) throw bad("Plan activation request is required");
-        String planCode = normalizePlanCode(request.planCode());
-        String interval = normalizeInterval(request.billingInterval());
-        return tx(() -> {
-            rls.bindHotelGroup(groupId);
-            String groupStatus = jdbc.query("SELECT status FROM hotel_group WHERE id = ? FOR UPDATE",
-                    rs -> rs.next() ? rs.getString("status") : null, groupId);
-            if (groupStatus == null) throw missing("Property group not found");
-            if (!"ACTIVE".equals(groupStatus)) throw conflict("Property group is suspended");
-
-            PlanView plan = jdbc.queryForObject(planSelect("WHERE plan_code = ? AND published = TRUE"),
-                    planMapper(), planCode);
-            if (plan == null) throw missing("Published SaaS plan not found");
-            Long baseAmount = "ANNUAL".equals(interval) ? plan.annualPricePaise() : plan.monthlyPricePaise();
-            if (baseAmount == null || baseAmount <= 0) {
-                throw conflict("The selected plan does not have pricing for this billing interval");
-            }
-
-            ManualActivationExisting existing = jdbc.query("""
-                    SELECT provider_subscription_id, checkout_operation_id
-                      FROM saas_subscription WHERE hotel_group_id = ? FOR UPDATE
-                    """, rs -> rs.next() ? new ManualActivationExisting(rs.getString("provider_subscription_id"),
-                    rs.getObject("checkout_operation_id", UUID.class)) : null, groupId);
-            if (existing != null && existing.checkoutOperationId() != null) {
-                throw conflict("A checkout is still being prepared for this property group");
-            }
-            if (existing != null && existing.providerSubscriptionId() != null
-                    && !existing.providerSubscriptionId().isBlank()) {
-                throw conflict("This property group already has a provider subscription; manage it through its payment flow");
-            }
-
-            jdbc.update("""
-                    INSERT INTO saas_subscription
-                      (hotel_group_id, plan_code, billing_interval, status, provider_subscription_id,
-                       checkout_url, checkout_operation_id, base_amount_paise, current_period_start,
-                       current_period_end, trial_started_at, trial_ends_at, grace_ends_at,
-                       cancel_at_period_end, pending_plan_code, pending_interval,
-                       pending_change_at_period_end, version, updated_at)
-                    VALUES (?, ?, ?, 'ACTIVE', NULL, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL,
-                            FALSE, NULL, NULL, FALSE, 1, clock_timestamp())
-                    ON CONFLICT (hotel_group_id) DO UPDATE SET
-                      plan_code = EXCLUDED.plan_code,
-                      billing_interval = EXCLUDED.billing_interval,
-                      status = 'ACTIVE',
-                      provider_subscription_id = NULL,
-                      checkout_url = NULL,
-                      checkout_operation_id = NULL,
-                      base_amount_paise = EXCLUDED.base_amount_paise,
-                      current_period_start = NULL,
-                      current_period_end = NULL,
-                      trial_started_at = NULL,
-                      trial_ends_at = NULL,
-                      grace_ends_at = NULL,
-                      cancel_at_period_end = FALSE,
-                      pending_plan_code = NULL,
-                      pending_interval = NULL,
-                      pending_change_at_period_end = FALSE,
-                      version = saas_subscription.version + 1,
-                      updated_at = clock_timestamp()
-                    """, groupId, planCode, interval, baseAmount);
-            auditGroup(groupId, actorId, "TEST_PLAN_ACTIVATED", Map.of(
-                    "planCode", planCode, "billingInterval", interval, "paymentRequired", false));
-            reconcileChairLocks(groupId);
-            propagateEntitlements(groupId);
-            return new TestPlanActivationResult(planCode, plan.displayName(), interval, "ACTIVE", false);
-        });
-    }
-
     public void cancel(String groupId, String actorId, CancelRequest request) {
         if (request == null) throw bad("Cancellation request is required");
         String providerId = tx(() -> {
@@ -638,15 +938,46 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
         if (providerSubscriptionId == null) providerSubscriptionId = nestedText(body, "payload", "payment", "entity", "subscription_id");
         String finalProviderSubscriptionId = providerSubscriptionId;
         String json = writeJson(body);
-        return tx(() -> {
+        tx(() -> {
             rls.allowPlatformAdministration();
-            int inserted = jdbc.update("""
+            jdbc.update("""
                     INSERT INTO saas_webhook_event
                       (razorpay_event_id, provider_subscription_id, event_type, provider_created_at, payload)
                     VALUES (?, ?, ?, ?, CAST(? AS jsonb)) ON CONFLICT (razorpay_event_id) DO NOTHING
                     """, eventId, finalProviderSubscriptionId, eventType, createdAt, json);
-            if (inserted == 0) return new WebhookResult("DUPLICATE", eventId, finalProviderSubscriptionId);
-            if (finalProviderSubscriptionId == null) {
+            return null;
+        });
+        try {
+            return tx(() -> processWebhook(eventId, body, finalProviderSubscriptionId, eventType, createdAt));
+        } catch (RuntimeException failure) {
+            tx(() -> {
+                rls.allowPlatformAdministration();
+                String reason = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+                if (reason.length() > 500) reason = reason.substring(0, 500);
+                jdbc.update("UPDATE saas_webhook_event SET processing_status = 'FAILED', "
+                        + "processed_at = clock_timestamp(), failure_reason = ? "
+                        + "WHERE razorpay_event_id = ? AND processing_status NOT IN ('APPLIED', 'STALE', 'IGNORED')",
+                        reason, eventId);
+                return null;
+            });
+            throw failure;
+        }
+    }
+
+    private WebhookResult processWebhook(String eventId, Map<String, Object> body,
+            String providerSubscriptionId, String eventType, java.time.Instant createdAt) {
+            rls.allowPlatformAdministration();
+            String existingStatus = jdbc.query("""
+                    SELECT processing_status FROM saas_webhook_event
+                     WHERE razorpay_event_id = ? FOR UPDATE
+                    """, rs -> rs.next() ? rs.getString(1) : null, eventId);
+            if (existingStatus == null) throw missing("Razorpay webhook event was not recorded");
+            if (Set.of("APPLIED", "STALE", "IGNORED").contains(existingStatus)) {
+                return new WebhookResult("DUPLICATE", eventId, providerSubscriptionId);
+            }
+            jdbc.update("UPDATE saas_webhook_event SET processing_status = 'PROCESSING', "
+                    + "processed_at = NULL, failure_reason = NULL WHERE razorpay_event_id = ?", eventId);
+            if (providerSubscriptionId == null) {
                 setWebhookStatus(eventId, "IGNORED", "No subscription id in provider event");
                 return new WebhookResult("IGNORED", eventId, null);
             }
@@ -656,24 +987,23 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                            last_provider_event_rank, pending_plan_code, pending_interval,
                            pending_change_at_period_end
                       FROM saas_subscription WHERE provider_subscription_id = ? FOR UPDATE
-                    """, rs -> rs.next() ? webhookSubscription(rs) : null, finalProviderSubscriptionId);
+                    """, rs -> rs.next() ? webhookSubscription(rs) : null, providerSubscriptionId);
             if (sub == null) {
-                setWebhookStatus(eventId, "IGNORED", "Subscription id is not registered");
-                return new WebhookResult("IGNORED", eventId, finalProviderSubscriptionId);
+                setWebhookStatus(eventId, "FAILED", "Subscription id is not registered");
+                return new WebhookResult("FAILED", eventId, providerSubscriptionId);
             }
             rls.bindHotelGroup(sub.groupId());
             int eventRank = eventRank(eventType);
             if (sub.lastEventAt() != null && (createdAt.isBefore(sub.lastEventAt())
                     || (createdAt.equals(sub.lastEventAt()) && eventRank <= sub.lastEventRank()))) {
                 setWebhookStatus(eventId, "STALE", "Older provider event was ignored");
-                return new WebhookResult("STALE", eventId, finalProviderSubscriptionId);
+                return new WebhookResult("STALE", eventId, providerSubscriptionId);
             }
             applySubscriptionEvent(sub, eventType, createdAt, body, eventId, eventRank);
             setWebhookStatus(eventId, "APPLIED", null);
             reconcileChairLocks(sub.groupId());
             propagateEntitlements(sub.groupId());
-            return new WebhookResult("APPLIED", eventId, finalProviderSubscriptionId);
-        });
+            return new WebhookResult("APPLIED", eventId, providerSubscriptionId);
     }
 
     private void applySubscriptionEvent(WebhookSubscription sub, String eventType,
@@ -783,14 +1113,33 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
         }
     }
 
+    private void scheduleTrialReminders(String groupId, java.time.Instant trialEndsAt) {
+        java.time.Instant now = java.time.Instant.now();
+        for (int daysBefore : List.of(7, 3, 1, 0)) {
+            java.time.Instant dueAt = trialEndsAt.minus(java.time.Duration.ofDays(daysBefore));
+            if (dueAt.isBefore(now)) continue;
+            String stage = daysBefore == 0 ? "T0" : "T" + daysBefore + "D";
+            jdbc.update("""
+                    INSERT INTO saas_dunning_notice (hotel_group_id, stage, due_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT (hotel_group_id, stage) DO UPDATE SET
+                      due_at = EXCLUDED.due_at, delivery_status = 'QUEUED', displayed_at = NULL
+                    """, groupId, stage, dueAt);
+        }
+    }
+
     private void reconcileChairLocks(String groupId) {
         SubscriptionLimits limits = jdbc.query("""
-                SELECT sub.status, sub.grace_ends_at, plan.max_active_chairs_per_hotel
+                SELECT sub.status, sub.grace_ends_at, sub.plan_code, sub.provider_subscription_id,
+                       plan.max_active_chairs_per_hotel
                   FROM saas_subscription sub JOIN saas_plan plan ON plan.plan_code = sub.plan_code
                  WHERE sub.hotel_group_id = ?
                 """, rs -> rs.next() ? new SubscriptionLimits(rs.getString("status"),
-                instant(rs, "grace_ends_at"), nullableInteger(rs, "max_active_chairs_per_hotel")) : null, groupId);
+                instant(rs, "grace_ends_at"), rs.getString("plan_code"), rs.getString("provider_subscription_id"),
+                nullableInteger(rs, "max_active_chairs_per_hotel")) : null, groupId);
         if (limits == null) return;
+        Set<String> selectedHotelIds = activeManualPlanHotelSelection(
+                groupId, limits.planCode(), limits.providerSubscriptionId());
         boolean grace = "PAST_DUE".equals(limits.status()) && limits.graceEndsAt() != null
                 && limits.graceEndsAt().isAfter(java.time.Instant.now());
         boolean subscriptionAllowsNew = Set.of("ACTIVE", "TRIALING").contains(limits.status()) || grace;
@@ -805,6 +1154,11 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                 """, (rs, row) -> new OutletLimit(rs.getString("id"), rs.getBigDecimal("multiplier")), groupId);
         for (OutletLimit outlet : outlets) {
             rls.bindHotel(outlet.hotelId());
+            if (selectedHotelIds != null && !selectedHotelIds.contains(outlet.hotelId())) {
+                jdbc.update("UPDATE dining_chair SET saas_plan_locked = FALSE WHERE hotel_id = ? AND active",
+                        outlet.hotelId());
+                continue;
+            }
             Integer allowance = limits.maxChairs() == null ? null : BigDecimal.valueOf(limits.maxChairs())
                     .multiply(outlet.multiplier()).setScale(0, RoundingMode.CEILING).intValue();
             if (!subscriptionAllowsNew) allowance = 0;
@@ -862,7 +1216,8 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                 if (groupId == null || groupId.isBlank()) return Optional.empty();
                 rls.bindHotelGroup(groupId);
                 return jdbc.query("""
-                        SELECT plan.enabled_modules, sub.status, sub.grace_ends_at
+                        SELECT plan.plan_code, plan.enabled_modules, sub.status, sub.grace_ends_at,
+                               sub.provider_subscription_id
                           FROM saas_subscription sub JOIN saas_plan plan ON plan.plan_code = sub.plan_code
                          WHERE sub.hotel_group_id = ?
                         """, rs -> {
@@ -871,6 +1226,11 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                     // A pending checkout must not replace existing package access
                     // before the SaaS plan has been activated by payment.
                     if ("PENDING_PAYMENT".equals(status)) return Optional.<Set<HotelModule>>empty();
+                    Set<String> selectedHotelIds = activeManualPlanHotelSelection(
+                            groupId, rs.getString("plan_code"), rs.getString("provider_subscription_id"));
+                    if (selectedHotelIds != null && !selectedHotelIds.contains(hotelId)) {
+                        return Optional.<Set<HotelModule>>empty();
+                    }
                     java.time.Instant graceEnds = instant(rs, "grace_ends_at");
                     boolean modulesActive = Set.of("ACTIVE", "TRIALING").contains(status)
                             || ("PAST_DUE".equals(status) && graceEnds != null
@@ -902,6 +1262,10 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
     }
 
     private List<HotelQuotaView> loadHotelQuotas(String groupId, SubscriptionView subscription) {
+        Set<String> selectedHotelIds = subscription == null ? null
+                : activeManualPlanHotelSelection(groupId, subscription.planCode(), subscription.providerSubscriptionId());
+        boolean planActive = subscription != null
+                && Set.of("ACTIVE", "TRIALING").contains(subscription.status());
         List<HotelQuotaView> quotas = jdbc.query("""
                 SELECT hotel_row.id, hotel_row.name, hotel_row.status,
                        count(chair.id) FILTER (WHERE chair.active) AS active_chairs,
@@ -920,13 +1284,16 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                     .multiply(rs.getBigDecimal("multiplier")).setScale(0, RoundingMode.CEILING).intValue();
             return new HotelQuotaView(rs.getString("id"), rs.getString("name"), rs.getString("status"),
                     rs.getInt("active_chairs"), effective, rs.getInt("locked_chairs"),
-                    rs.getBigDecimal("multiplier"), 0,
-                    subscription == null ? null : subscription.maxManagersPerHotel(), 0,
-                    subscription == null ? null : subscription.maxStaffPerHotel());
+                    rs.getBigDecimal("multiplier"), 0, null,
+                    0, null, 0, null, List.of(), false);
         }, groupId);
 
         List<HotelQuotaView> complete = new ArrayList<>(quotas.size());
         for (HotelQuotaView hotel : quotas) {
+            List<StationOption> activeStations = activeKitchenStations(hotel.hotelId());
+            int activeStationCount = activeStations.size();
+            boolean includedInPlan = planActive
+                    && (selectedHotelIds == null || selectedHotelIds.contains(hotel.hotelId()));
             rls.bindHotel(hotel.hotelId());
             int managers = jdbc.queryForObject("""
                     SELECT count(*)
@@ -941,8 +1308,13 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                      WHERE staff.hotel_id = ? AND staff.status = 'ACTIVE' AND role.name <> 'MANAGER'
                     """, Integer.class, hotel.hotelId());
             complete.add(new HotelQuotaView(hotel.hotelId(), hotel.hotelName(), hotel.hotelStatus(),
-                    hotel.activeChairs(), hotel.chairAllowance(), hotel.softLockedChairs(), hotel.quotaMultiplier(),
-                    managers, hotel.managerAllowance(), staff, hotel.staffAllowance()));
+                    hotel.activeChairs(), includedInPlan ? hotel.chairAllowance() : null,
+                    hotel.softLockedChairs(), hotel.quotaMultiplier(),
+                    activeStationCount, includedInPlan && subscription != null
+                            ? subscription.maxActiveStationsPerHotel() : null,
+                    managers, includedInPlan && subscription != null ? subscription.maxManagersPerHotel() : null,
+                    staff, includedInPlan && subscription != null ? subscription.maxStaffPerHotel() : null,
+                    activeStations, includedInPlan));
         }
         rls.bindHotelGroup(groupId);
         return complete;
@@ -955,7 +1327,7 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                        sub.current_period_start, sub.current_period_end, sub.trial_ends_at,
                        sub.grace_ends_at, sub.cancel_at_period_end, sub.pending_plan_code,
                        sub.pending_interval, sub.checkout_url, sub.version,
-                       plan.max_hotels, plan.max_active_chairs_per_hotel,
+                        plan.max_hotels, plan.max_active_chairs_per_hotel, plan.max_active_stations_per_hotel,
                        plan.max_managers_per_hotel, plan.max_staff_per_hotel
                   FROM saas_subscription sub JOIN saas_plan plan ON plan.plan_code = sub.plan_code
                  WHERE sub.hotel_group_id = ?
@@ -999,10 +1371,34 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                 action, writeJson(details));
     }
 
-    private void auditPlatformPlan(String actorId, String planCode, String action) {
+    private void auditPlatformPlan(String actorId, String planCode, String action,
+            PlanView previous, PlanConfigRequest next) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("effectiveAt", java.time.Instant.now().toString());
+        details.put("effectiveImmediately", true);
+        Map<String, Object> previousValues = new LinkedHashMap<>();
+        if (previous != null) {
+            previousValues.put("monthlyPricePaise", previous.monthlyPricePaise());
+            previousValues.put("annualPricePaise", previous.annualPricePaise());
+            previousValues.put("maxHotels", previous.maxHotels());
+            previousValues.put("maxActiveChairsPerHotel", previous.maxActiveChairsPerHotel());
+            previousValues.put("maxActiveStationsPerHotel", previous.maxActiveStationsPerHotel());
+            previousValues.put("maxManagersPerHotel", previous.maxManagersPerHotel());
+            previousValues.put("maxStaffPerHotel", previous.maxStaffPerHotel());
+        }
+        details.put("previous", previous == null ? null : previousValues);
+        Map<String, Object> nextValues = new LinkedHashMap<>();
+        nextValues.put("monthlyPricePaise", next.monthlyPricePaise());
+        nextValues.put("annualPricePaise", next.annualPricePaise());
+        nextValues.put("maxHotels", next.maxHotels());
+        nextValues.put("maxActiveChairsPerHotel", next.maxActiveChairsPerHotel());
+        nextValues.put("maxActiveStationsPerHotel", next.maxActiveStationsPerHotel());
+        nextValues.put("maxManagersPerHotel", next.maxManagersPerHotel());
+        nextValues.put("maxStaffPerHotel", next.maxStaffPerHotel());
+        details.put("next", nextValues);
         jdbc.update("INSERT INTO saas_platform_audit_record (actor_id, action, entity_type, entity_id, details, created_at) "
                 + "VALUES (?, ?, 'SaasPlan', ?, CAST(? AS jsonb), clock_timestamp())",
-                actorId, action, planCode, writeJson(Map.of("planCode", planCode)));
+                actorId, action, planCode, writeJson(details));
     }
 
     private void setWebhookStatus(String eventId, String status, String reason) {
@@ -1081,7 +1477,8 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
 
     private static String planSelect(String suffix) {
         return "SELECT plan_code, display_name, description, monthly_price_paise, annual_price_paise, "
-                + "max_hotels, max_active_chairs_per_hotel, max_managers_per_hotel, max_staff_per_hotel, "
+                + "max_hotels, max_active_chairs_per_hotel, max_active_stations_per_hotel, "
+                + "max_managers_per_hotel, max_staff_per_hotel, "
                 + "trial_days, enabled_modules, "
                 + "razorpay_monthly_plan_id, razorpay_annual_plan_id, published FROM saas_plan " + suffix;
     }
@@ -1090,7 +1487,8 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
         return (rs, row) -> new PlanView(rs.getString("plan_code"), rs.getString("display_name"),
                 rs.getString("description"), nullableLong(rs, "monthly_price_paise"),
                 nullableLong(rs, "annual_price_paise"), nullableInteger(rs, "max_hotels"),
-                nullableInteger(rs, "max_active_chairs_per_hotel"), nullableInteger(rs, "max_managers_per_hotel"),
+                nullableInteger(rs, "max_active_chairs_per_hotel"),
+                nullableInteger(rs, "max_active_stations_per_hotel"), nullableInteger(rs, "max_managers_per_hotel"),
                 nullableInteger(rs, "max_staff_per_hotel"), rs.getInt("trial_days"),
                 enabledModules(rs.getString("enabled_modules")), rs.getString("razorpay_monthly_plan_id"),
                 rs.getString("razorpay_annual_plan_id"), rs.getBoolean("published"), gateway.isConfigured(),
@@ -1112,6 +1510,7 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                 rs.getBoolean("cancel_at_period_end"), rs.getString("pending_plan_code"),
                 rs.getString("pending_interval"), rs.getString("checkout_url"), rs.getLong("version"),
                 nullableInteger(rs, "max_hotels"), nullableInteger(rs, "max_active_chairs_per_hotel"),
+                nullableInteger(rs, "max_active_stations_per_hotel"),
                 nullableInteger(rs, "max_managers_per_hotel"), nullableInteger(rs, "max_staff_per_hotel"));
     }
 
@@ -1172,6 +1571,9 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
         if (request.maxHotels() != null && request.maxHotels() < 1) throw bad("Hotel quota must be positive");
         if (request.maxActiveChairsPerHotel() != null && request.maxActiveChairsPerHotel() < 1) {
             throw bad("Chair quota must be positive");
+        }
+        if (request.maxActiveStationsPerHotel() != null && request.maxActiveStationsPerHotel() < 1) {
+            throw bad("Kitchen station quota must be positive");
         }
         if (request.maxManagersPerHotel() != null && request.maxManagersPerHotel() < 1) {
             throw bad("Manager quota must be positive");
@@ -1270,7 +1672,15 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
 
     private String writeJson(Object value) {
         try { return mapper.writeValueAsString(value); }
-        catch (Exception exception) { throw bad("Razorpay event body is not valid JSON"); }
+        catch (Exception exception) { throw bad("SaaS request details are not valid JSON"); }
+    }
+
+    private Map<String, Object> readJsonObject(String raw) {
+        if (raw == null || raw.isBlank()) return Map.of();
+        try { return mapper.readValue(raw, new TypeReference<Map<String, Object>>() { }); }
+        catch (Exception exception) {
+            throw new IllegalStateException("Stored SaaS audit details are not valid JSON", exception);
+        }
     }
 
     private <T> T tx(java.util.function.Supplier<T> callback) {
@@ -1304,6 +1714,7 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
         rls.bindHotelGroup(groupId);
         QuotaSnapshot quota = lockQuota(groupId);
         if (quota == null) { rls.bindHotel(hotelId); return; }
+        if (!hotelCoveredByPlan(groupId, hotelId, quota)) { rls.bindHotel(hotelId); return; }
         if (!quota.newSetupAllowed()) throw conflict("Subscription grace period has ended; renew the plan before adding chairs");
         Integer allowance = allowanceForHotel(hotelId, groupId, quota.maxChairs());
         if (allowance == null) { rls.bindHotel(hotelId); return; }
@@ -1325,6 +1736,10 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
         rls.bindHotelGroup(groupId);
         QuotaSnapshot quota = lockQuota(groupId);
         if (quota == null) {
+            rls.bindHotel(hotelId);
+            return;
+        }
+        if (!hotelCoveredByPlan(groupId, hotelId, quota)) {
             rls.bindHotel(hotelId);
             return;
         }
@@ -1354,6 +1769,37 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
     }
 
     @Override
+    public void assertCanAddKitchenStations(String hotelId, int count) {
+        if (count < 1) return;
+        String groupId = groupForHotelInCurrentContext(hotelId);
+        if (groupId == null) return;
+        rls.bindHotelGroup(groupId);
+        QuotaSnapshot quota = lockQuota(groupId);
+        if (quota == null) {
+            rls.bindHotel(hotelId);
+            return;
+        }
+        if (!hotelCoveredByPlan(groupId, hotelId, quota)) {
+            rls.bindHotel(hotelId);
+            return;
+        }
+        if (!quota.newSetupAllowed()) {
+            throw conflict("Subscription grace period has ended; renew the plan before adding kitchen stations");
+        }
+        Integer allowance = quota.maxStations();
+        if (allowance == null) {
+            rls.bindHotel(hotelId);
+            return;
+        }
+        rls.bindHotel(hotelId);
+        Integer active = jdbc.queryForObject("SELECT count(*) FROM hotel_kitchen_station "
+                + "WHERE hotel_id = ? AND active", Integer.class, hotelId);
+        if ((active == null ? 0 : active) + count > allowance) {
+            throw conflict("Kitchen station limit reached for this hotel under the current SaaS plan");
+        }
+    }
+
+    @Override
     public void assertCanStartChairOrder(String hotelId, String chairCode) {
         String groupId = groupForHotelInCurrentContext(hotelId);
         if (groupId == null) return;
@@ -1367,6 +1813,7 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
         rls.bindHotelGroup(groupId);
         QuotaSnapshot quota = lockQuota(groupId);
         if (quota == null) { rls.bindHotel(hotelId); return; }
+        if (!hotelCoveredByPlan(groupId, hotelId, quota)) { rls.bindHotel(hotelId); return; }
         boolean overGrace = !quota.newSetupAllowed();
         Integer allowance = allowanceForHotel(hotelId, groupId, quota.maxChairs());
         rls.bindHotel(hotelId);
@@ -1387,16 +1834,23 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
                 rs -> rs.next() ? rs.getString(1) : null, hotelId);
     }
 
+    private boolean hotelCoveredByPlan(String groupId, String hotelId, QuotaSnapshot quota) {
+        Set<String> selectedHotelIds = activeManualPlanHotelSelection(
+                groupId, quota.planCode(), quota.providerSubscriptionId());
+        return selectedHotelIds == null || selectedHotelIds.contains(hotelId);
+    }
+
     private QuotaSnapshot lockQuota(String groupId) {
         return jdbc.query("""
-                SELECT sub.status, sub.grace_ends_at, sub.plan_code,
-                      plan.max_hotels, plan.max_active_chairs_per_hotel,
+                SELECT sub.status, sub.grace_ends_at, sub.plan_code, sub.provider_subscription_id,
+                      plan.max_hotels, plan.max_active_chairs_per_hotel, plan.max_active_stations_per_hotel,
                       plan.max_managers_per_hotel, plan.max_staff_per_hotel
                   FROM saas_subscription sub JOIN saas_plan plan ON plan.plan_code = sub.plan_code
                  WHERE sub.hotel_group_id = ? FOR UPDATE OF sub
                 """, rs -> rs.next() ? new QuotaSnapshot(rs.getString("status"),
-                instant(rs, "grace_ends_at"), rs.getString("plan_code"),
+                instant(rs, "grace_ends_at"), rs.getString("plan_code"), rs.getString("provider_subscription_id"),
                 nullableInteger(rs, "max_hotels"), nullableInteger(rs, "max_active_chairs_per_hotel"),
+                nullableInteger(rs, "max_active_stations_per_hotel"),
                 nullableInteger(rs, "max_managers_per_hotel"), nullableInteger(rs, "max_staff_per_hotel")) : null,
                 groupId);
     }
@@ -1417,13 +1871,14 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
 
     public record PlanView(String planCode, String displayName, String description,
             Long monthlyPricePaise, Long annualPricePaise, Integer maxHotels,
-            Integer maxActiveChairsPerHotel, Integer maxManagersPerHotel, Integer maxStaffPerHotel,
+            Integer maxActiveChairsPerHotel, Integer maxActiveStationsPerHotel,
+            Integer maxManagersPerHotel, Integer maxStaffPerHotel,
             int trialDays, List<String> enabledModules,
             String razorpayMonthlyPlanId, String razorpayAnnualPlanId, boolean published,
             boolean razorpayConfigured, boolean manualPlanActivationEnabled) { }
     public record PlanConfigRequest(String displayName, String description, Long monthlyPricePaise,
             Long annualPricePaise, Integer maxHotels, Integer maxActiveChairsPerHotel,
-            Integer maxManagersPerHotel, Integer maxStaffPerHotel,
+            Integer maxActiveStationsPerHotel, Integer maxManagersPerHotel, Integer maxStaffPerHotel,
             int trialDays, List<String> enabledModules, boolean published) { }
     public record BillingProfileRequest(String legalName, String billingEmail, String phoneE164,
             String gstin, String addressLine, String stateCode, String postalCode) { }
@@ -1435,10 +1890,21 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
             java.time.Instant trialEndsAt, java.time.Instant graceEndsAt, boolean cancelAtPeriodEnd,
             String pendingPlanCode, String pendingInterval, String checkoutUrl, long version,
             Integer maxHotels, Integer maxActiveChairsPerHotel,
-            Integer maxManagersPerHotel, Integer maxStaffPerHotel) { }
+            Integer maxActiveStationsPerHotel, Integer maxManagersPerHotel, Integer maxStaffPerHotel) { }
     public record HotelQuotaView(String hotelId, String hotelName, String hotelStatus, int activeChairs,
             Integer chairAllowance, int softLockedChairs, BigDecimal quotaMultiplier,
-            int activeManagers, Integer managerAllowance, int activeStaff, Integer staffAllowance) { }
+            int activeStations, Integer stationAllowance, int activeManagers, Integer managerAllowance,
+            int activeStaff, Integer staffAllowance, List<StationOption> activeStationOptions,
+            boolean includedInPlan) {
+        public HotelQuotaView(String hotelId, String hotelName, String hotelStatus, int activeChairs,
+                Integer chairAllowance, int softLockedChairs, BigDecimal quotaMultiplier,
+                int activeStations, Integer stationAllowance, int activeManagers, Integer managerAllowance,
+                int activeStaff, Integer staffAllowance) {
+            this(hotelId, hotelName, hotelStatus, activeChairs, chairAllowance, softLockedChairs,
+                    quotaMultiplier, activeStations, stationAllowance, activeManagers, managerAllowance,
+                    activeStaff, staffAllowance, List.of(), false);
+        }
+    }
     public record InvoiceView(String id, String invoiceNumber, String providerInvoiceId,
             String billingInterval, java.time.Instant periodStart, java.time.Instant periodEnd,
             long taxableAmountPaise, int gstRateBasisPoints, long gstAmountPaise,
@@ -1447,11 +1913,25 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
             java.time.Instant displayedAt, String deliveryStatus) { }
     public record BillingOverview(String hotelGroupId, String groupName, BillingProfile billingProfile,
             SubscriptionView subscription, List<HotelQuotaView> hotelQuotas, List<InvoiceView> invoices,
-            List<DunningNotice> dueNotices, int totalActiveChairs, int gstRateBasisPoints, String sacCode) { }
+            List<DunningNotice> dueNotices, int totalActiveChairs, int gstRateBasisPoints, String sacCode,
+            PlanActivationRequestView latestPlanActivationRequest) {
+        public BillingOverview(String hotelGroupId, String groupName, BillingProfile billingProfile,
+                SubscriptionView subscription, List<HotelQuotaView> hotelQuotas, List<InvoiceView> invoices,
+                List<DunningNotice> dueNotices, int totalActiveChairs, int gstRateBasisPoints, String sacCode) {
+            this(hotelGroupId, groupName, billingProfile, subscription, hotelQuotas, invoices, dueNotices,
+                    totalActiveChairs, gstRateBasisPoints, sacCode, null);
+        }
+    }
+    public record StationOption(String code, String label) { }
+    public record PlanHotelSelectionRequest(String hotelId, List<String> stationCodes) { }
+    public record PlanHotelSelectionView(String hotelId, String hotelName, List<StationOption> stations) { }
+    public record PlanActivationRequestSubmission(String planCode, String billingInterval,
+            List<PlanHotelSelectionRequest> hotelSelections) { }
+    public record PlanActivationRequestView(String requestId, String hotelGroupId, String groupName,
+            String requestedBy, java.time.Instant createdAt, String planCode, String planName,
+            String billingInterval, String status, String decisionNote,
+            List<PlanHotelSelectionView> selectedHotels) { }
     public record CheckoutRequest(String planCode, String billingInterval, Boolean startTrial) { }
-    public record TestPlanActivationRequest(String planCode, String billingInterval) { }
-    public record TestPlanActivationResult(String planCode, String planName, String billingInterval,
-            String status, boolean paymentRequired) { }
     public record CheckoutResult(String checkoutUrl, String status, String planCode,
             String billingInterval, java.time.Instant trialEndsAt) { }
     public record PlanChangeRequest(String planCode, String billingInterval, Boolean atCycleEnd) { }
@@ -1468,15 +1948,21 @@ public class SaasSubscriptionService implements SaasCapacityGuard, SaasEntitleme
             String targetPlanCode, String billingInterval, boolean atCycleEnd, boolean downgrade,
             long estimatedProratedTotalPaise) { }
     private record ManualActivationExisting(String providerSubscriptionId, UUID checkoutOperationId) { }
+    private record SaasSubscriptionState(String providerSubscriptionId, UUID checkoutOperationId, String checkoutUrl) { }
+    private record HotelSelectionTarget(String id, String name, String status) { }
+    private record PlanActivationRequestRecord(UUID id, String hotelGroupId, String actorId,
+            java.time.Instant createdAt, Map<String, Object> details) { }
     private record WebhookSubscription(String groupId, String planCode, String interval, String status,
             long baseAmountPaise, java.time.Instant periodStart, java.time.Instant periodEnd,
             java.time.Instant lastEventAt, int lastEventRank, String pendingPlanCode,
             String pendingInterval, boolean pendingAtPeriodEnd) { }
     private record PlanIdentity(String code, String interval, Long baseAmountPaise) { }
-    private record SubscriptionLimits(String status, java.time.Instant graceEndsAt, Integer maxChairs) { }
+    private record SubscriptionLimits(String status, java.time.Instant graceEndsAt, String planCode,
+            String providerSubscriptionId, Integer maxChairs) { }
     private record OutletLimit(String hotelId, BigDecimal multiplier) { }
     private record QuotaSnapshot(String status, java.time.Instant graceEndsAt, String planCode,
-            Integer maxHotels, Integer maxChairs, Integer maxManagers, Integer maxStaff) {
+            String providerSubscriptionId,
+            Integer maxHotels, Integer maxChairs, Integer maxStations, Integer maxManagers, Integer maxStaff) {
         boolean newSetupAllowed() {
             return "ACTIVE".equals(status) || "TRIALING".equals(status)
                     || ("PAST_DUE".equals(status) && graceEndsAt != null && graceEndsAt.isAfter(java.time.Instant.now()));

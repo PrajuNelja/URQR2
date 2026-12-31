@@ -15,6 +15,7 @@ const publishedPlan = {
   annualPricePaise: 1200000,
   maxHotels: 3,
   maxActiveChairsPerHotel: 15,
+  maxActiveStationsPerHotel: 6,
   trialDays: 14,
   enabledModules: ["CUSTOMER_QR", "MANAGER_POS"],
   razorpayMonthlyPlanId: null,
@@ -43,30 +44,6 @@ const emptyBilling = {
   totalActiveChairs: 8,
   gstRateBasisPoints: 1800,
   sacCode: "998314",
-};
-
-const activeBilling = {
-  ...emptyBilling,
-  subscription: {
-    hotelGroupId: "HG-1",
-    planCode: "STARTER",
-    planName: "Starter",
-    billingInterval: "ANNUAL",
-    status: "ACTIVE",
-    baseAmountPaise: 1200000,
-    providerSubscriptionId: null,
-    currentPeriodStart: null,
-    currentPeriodEnd: null,
-    trialEndsAt: null,
-    graceEndsAt: null,
-    cancelAtPeriodEnd: false,
-    pendingPlanCode: null,
-    pendingInterval: null,
-    checkoutUrl: null,
-    version: 1,
-    maxHotels: 3,
-    maxActiveChairsPerHotel: 15,
-  },
 };
 
 const server = setupServer();
@@ -102,44 +79,121 @@ describe("SaaS owner plan activation flow", () => {
   });
   afterAll(() => server.close());
 
-  it("lists published plans and applies the selected interval without a payment provider", async () => {
-    let applied = false;
+  it("lists published plans and submits the selected interval for platform approval", async () => {
+    let requested = false;
     let activationBody: unknown;
     server.use(
-      http.get("*/api/v1/property-admin/billing", () => HttpResponse.json(applied ? activeBilling : emptyBilling)),
+      http.get("*/api/v1/property-admin/billing", () => HttpResponse.json(requested ? {
+        ...emptyBilling,
+        latestPlanActivationRequest: {
+          requestId: "request-1", hotelGroupId: "HG-1", groupName: "Grand Horizon",
+          requestedBy: "owner-user-1", createdAt: "2026-12-31T12:00:00Z", planCode: "STARTER",
+          planName: "Starter", billingInterval: "ANNUAL", status: "PENDING_ADMIN_APPROVAL",
+          decisionNote: null,
+          selectedHotels: [{ hotelId: "HOTEL-1", hotelName: "Grand Horizon Main", stations: [] }],
+        },
+      } : emptyBilling)),
       http.get("*/api/v1/property-admin/billing/plans", () => HttpResponse.json([publishedPlan])),
-      http.post("*/api/v1/property-admin/billing/activate-for-testing", async ({ request }) => {
+      http.post("*/api/v1/property-admin/billing/activation-requests", async ({ request }) => {
         activationBody = await request.json();
-        applied = true;
+        requested = true;
         return HttpResponse.json({
+          requestId: "request-1", hotelGroupId: "HG-1", groupName: "Grand Horizon",
+          requestedBy: "owner-user-1", createdAt: "2026-12-31T12:00:00Z",
           planCode: "STARTER",
           planName: "Starter",
           billingInterval: "ANNUAL",
-          status: "ACTIVE",
-          paymentRequired: false,
+          status: "PENDING_ADMIN_APPROVAL",
+          decisionNote: null,
+          selectedHotels: [{ hotelId: "HOTEL-1", hotelName: "Grand Horizon Main", stations: [] }],
         });
       }),
     );
 
     renderPage();
     expect(await screen.findByText("Starter")).toBeTruthy();
-    expect(screen.getByText(/no payment is collected/i)).toBeTruthy();
-    expect(screen.queryByText(/razorpay/i)).toBeNull();
+    expect(screen.getByText(/does not collect payment or activate a plan/i)).toBeTruthy();
+    expect(screen.getByText(/Razorpay checkout is unavailable/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Annual" }));
     fireEvent.change(screen.getByLabelText("Confirm with property owner password"), {
       target: { value: "owner-test-password" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Apply plan for testing" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request test activation" }));
 
     await waitFor(() => {
       expect(activationBody).toEqual({
         password: "owner-test-password",
         planCode: "STARTER",
         billingInterval: "ANNUAL",
+        hotelSelections: [{ hotelId: "HOTEL-1", stationCodes: [] }],
       });
-      expect(screen.getByText(/Starter is active for your property group/i)).toBeTruthy();
-      expect(screen.getByText("Starter · annual · ₹12,000.00")).toBeTruthy();
+      expect(screen.getByText(/Starter request sent to the platform administrator/i)).toBeTruthy();
+      expect(screen.getByText("PENDING ADMIN APPROVAL")).toBeTruthy();
+    });
+  });
+
+  it("saves billing details, shows a pre-expiry reminder, and opens the paid checkout link", async () => {
+    let profile: Record<string, unknown> | null = null;
+    let checkoutBody: Record<string, unknown> | null = null;
+    const checkoutPlan = {
+      ...publishedPlan,
+      razorpayMonthlyPlanId: "plan_monthly_test",
+      razorpayConfigured: true,
+    };
+    server.use(
+      http.get("*/api/v1/property-admin/billing", () => HttpResponse.json({
+        ...emptyBilling,
+        billingProfile: profile ? { ...profile, providerCustomerId: "cust_test" } : null,
+        dueNotices: [{
+          id: "notice-trial-1", stage: "T1D", dueAt: "2026-12-31T12:00:00Z",
+          displayedAt: null, deliveryStatus: "QUEUED",
+        }],
+      })),
+      http.get("*/api/v1/property-admin/billing/plans", () => HttpResponse.json([checkoutPlan])),
+      http.put("*/api/v1/property-admin/billing/profile", async ({ request }) => {
+        profile = await request.json() as Record<string, unknown>;
+        return HttpResponse.json({ ...profile, providerCustomerId: "cust_test" });
+      }),
+      http.post("*/api/v1/property-admin/billing/checkout", async ({ request }) => {
+        checkoutBody = await request.json() as Record<string, unknown>;
+        return HttpResponse.json({
+          checkoutUrl: "https://checkout.razorpay.com/test/subscription",
+          status: "TRIALING",
+          planCode: "STARTER",
+          billingInterval: "MONTHLY",
+          trialEndsAt: "2027-01-14T12:00:00Z",
+        });
+      }),
+      http.post("*/api/v1/property-admin/billing/notices/notice-trial-1/read", () => HttpResponse.json({})),
+    );
+
+    renderPage();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Your trial ends tomorrow"));
+    fireEvent.change(screen.getByLabelText("Legal name"), { target: { value: "Grand Horizon Pvt Ltd" } });
+    fireEvent.change(screen.getByLabelText("Billing email"), { target: { value: "billing@grandhorizon.example" } });
+    fireEvent.change(screen.getByLabelText("Phone (E.164)"), { target: { value: "+919876543210" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save billing details" }));
+    await waitFor(() => expect(profile).toMatchObject({
+      legalName: "Grand Horizon Pvt Ltd",
+      billingEmail: "billing@grandhorizon.example",
+      phoneE164: "+919876543210",
+    }));
+    fireEvent.change(screen.getByLabelText("Confirm with property owner password"), {
+      target: { value: "owner-test-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to paid activation" }));
+    await waitFor(() => {
+      expect(checkoutBody).toEqual({
+        password: "owner-test-password",
+        planCode: "STARTER",
+        billingInterval: "MONTHLY",
+        startTrial: true,
+      });
+      expect(screen.getByRole("link", { name: "Continue to Razorpay" }).getAttribute("href"))
+        .toBe("https://checkout.razorpay.com/test/subscription");
+      expect(screen.getByText(/Trial started/)).toBeTruthy();
+      expect(screen.getByText(/6 active kitchen stations per hotel/)).toBeTruthy();
     });
   });
 
@@ -153,7 +207,7 @@ describe("SaaS owner plan activation flow", () => {
     );
 
     renderPage();
-    const button = await screen.findByRole("button", { name: "Apply plan for testing" });
+    const button = await screen.findByRole("button", { name: "Request test activation" });
     expect(button).toBeDisabled();
     expect(screen.getByText("Plan activation is not enabled in this environment.")).toBeTruthy();
   });
@@ -192,7 +246,7 @@ describe("SaaS owner plan activation flow", () => {
       expect(await screen.findByText(name)).toBeTruthy();
     }
     expect(screen.queryByRole("button", { name: "Annual" })).toBeNull();
-    expect(screen.getByText(/no payment is collected/i)).toBeTruthy();
-    expect(screen.queryByText(/razorpay/i)).toBeNull();
+    expect(screen.getByText(/does not collect payment or activate a plan/i)).toBeTruthy();
+    expect(screen.getByText(/Razorpay checkout is unavailable/i)).toBeTruthy();
   });
 });

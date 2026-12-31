@@ -43,6 +43,7 @@ export function ChainAnalyticsPage() {
   const [from, setFrom] = useState(() => moveDate(today, -29));
   const [to, setTo] = useState(today);
   const [cashCounts, setCashCounts] = useState<Record<string, string>>({});
+  const [cashNotes, setCashNotes] = useState<Record<string, string>>({});
   const queryClient = useQueryClient();
   const inclusiveDays = from <= to
     ? Math.floor((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1
@@ -55,7 +56,7 @@ export function ChainAnalyticsPage() {
   });
   const exportCsv = useMutation({ mutationFn: () => downloadPropertyGroupChainAnalyticsCsv(from, to) });
   const cashClose = useMutation({
-    mutationFn: (input: { hotelId: string; countedCash: number }) =>
+    mutationFn: (input: { hotelId: string; countedCash: number; note: string }) =>
       recordPropertyGroupCashClose({ ...input, businessDate: to }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: adminQueryKeys.chainAnalytics(groupId, from, to) });
@@ -79,7 +80,7 @@ export function ChainAnalyticsPage() {
           <div className="max-w-2xl">
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-(--urqr-primary)">Property group reporting</p>
             <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold"><BarChart3 className="h-6 w-6 text-(--urqr-primary)" />Chain analytics</h1>
-            <p className="mt-2 text-sm leading-6 text-(--urqr-text-secondary)">Compare paid sales, refunds, tax, tender mix, popular dishes, and chair turns across your hotel outlets.</p>
+            <p className="mt-2 text-sm leading-6 text-(--urqr-text-secondary)">Operational sales are grouped by order creation date, so orders paid later remain on their original order date. Compare sales, refunds, tender mix, dishes, and chair use across hotels.</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <DateInput label="From date" value={from} max={to || today} onChange={setFrom} />
@@ -101,33 +102,36 @@ export function ChainAnalyticsPage() {
       ) : report.data ? (
         <>
           <section aria-label="Chain summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Summary icon={<Building2 className="h-5 w-5" />} label="Active outlets" value={String(report.data.outlets.length)} />
+            <Summary icon={<Building2 className="h-5 w-5" />} label="Reporting hotels" value={String(report.data.outlets.length)} />
             <Summary icon={<WalletCards className="h-5 w-5" />} label="Paid orders" value={totalPaidOrders.toLocaleString("en-IN")} />
             <Summary icon={<BarChart3 className="h-5 w-5" />} label="Net sales by currency" value={salesByCurrency} />
-            <Summary icon={<Clock3 className="h-5 w-5" />} label="Updated" value={new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(report.data.generatedAt))} />
+            <Summary icon={<Clock3 className="h-5 w-5" />} label="Last historical refresh" value={report.data.lastRollupRefreshedAt ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(report.data.lastRollupRefreshedAt)) : "No historical rollup yet"} />
           </section>
 
-          {report.data.pendingRollupDays > 0 && <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-950">Historical totals are updating for {report.data.pendingRollupDays} outlet day{report.data.pendingRollupDays === 1 ? "" : "s"}. Today’s figures are live.</p>}
+          {report.data.pendingRollupDays > 0 && <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-950">Historical totals are updating for {report.data.pendingRollupDays} hotel day{report.data.pendingRollupDays === 1 ? "" : "s"}. Pending totals are omitted until refresh. Today’s figures are live.</p>}
 
           {report.data.outlets.length === 0 ? (
-            <section className="rounded-2xl border border-(--urqr-border) bg-(--urqr-surface) p-10 text-center"><Building2 className="mx-auto h-8 w-8 text-(--urqr-text-muted)" /><h2 className="mt-3 text-lg font-bold">No active outlets in this group</h2><p className="mt-1 text-sm text-(--urqr-text-secondary)">Active hotels in this property group will appear here.</p></section>
+            <section className="rounded-2xl border border-(--urqr-border) bg-(--urqr-surface) p-10 text-center"><Building2 className="mx-auto h-8 w-8 text-(--urqr-text-muted)" /><h2 className="mt-3 text-lg font-bold">No hotel activity in this range</h2><p className="mt-1 text-sm text-(--urqr-text-secondary)">Hotels with activity during the selected dates appear here, including inactive hotels.</p></section>
           ) : report.data.outlets.map((outlet) => (
             <article key={outlet.hotelId} data-testid={`chain-outlet-${outlet.hotelId}`} className="overflow-hidden rounded-2xl border border-(--urqr-border) bg-(--urqr-surface)">
               <header className="flex flex-wrap items-center justify-between gap-3 border-b border-(--urqr-border) bg-(--urqr-surface-alt) px-4 py-4 sm:px-5">
-                <div className="min-w-0"><h2 className="truncate text-lg font-bold">{outlet.hotelName}</h2><p className="mt-1 font-mono text-[11px] text-(--urqr-text-muted)">{outlet.hotelId} · {outlet.timezone}</p></div>
+                <div className="min-w-0"><h2 className="truncate text-lg font-bold">{outlet.hotelName}<span className="ml-2 rounded-full border border-(--urqr-border) bg-white px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-(--urqr-text-secondary)">{outlet.hotelStatus}</span></h2><p className="mt-1 font-mono text-[11px] text-(--urqr-text-muted)">{outlet.hotelId} · {outlet.timezone}</p></div>
                 <span className="rounded-full border border-(--urqr-border) bg-white px-3 py-1 text-xs font-semibold text-(--urqr-text-secondary)">{outlet.paidOrderCount} paid · {outlet.cancelledOrderCount} cancelled</span>
               </header>
-              <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-7 sm:p-5">
+              <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4 sm:p-5">
                 <Metric label="Gross sales" value={money(outlet.grossSales, outlet.currencyCode)} />
                 <Metric label="Net after refunds" value={money(outlet.netSales, outlet.currencyCode)} emphasis />
                 <Metric label="Net before tax" value={money(outlet.netSalesExTax ?? Math.max(0, outlet.netSales - outlet.taxTotal), outlet.currencyCode)} emphasis />
                 <Metric label="Cash variance" value={outlet.hasCashCount && outlet.cashVariance != null ? money(outlet.cashVariance, outlet.currencyCode) : "No cash close"} danger={outlet.hasCashCount && Math.abs(outlet.cashVariance ?? 0) >= 100} />
                 <Metric label="Refunds · tax" value={`${money(outlet.refundedAmount, outlet.currencyCode)} · ${money(outlet.taxTotal, outlet.currencyCode)}`} />
                 <Metric label="Discounts" value={money(outlet.discountTotal, outlet.currencyCode)} />
-                <Metric label="Chair turns · average" value={`${outlet.chairTurns.toLocaleString("en-IN")} · ${turnDuration(outlet.averageChairTurnSeconds)}`} />
+                <Metric label="Chair turns · active chairs" value={`${outlet.chairTurns.toLocaleString("en-IN")} · ${outlet.activeChairCount} active · ${outlet.turnsPerActiveChair.toFixed(2)} turns/chair`} />
+                <Metric label="Completed session duration" value={`${turnDuration(outlet.averageChairTurnSeconds)} avg · ${turnDuration(outlet.medianChairTurnSeconds)} median · ${turnDuration(outlet.p90ChairTurnSeconds)} p90`} />
+                <Metric label="Open chair sessions · oldest" value={`${outlet.openChairSessions} open · ${turnDuration(outlet.oldestOpenChairSessionSeconds)}`} />
               </div>
               <div className="grid gap-5 border-t border-(--urqr-border) p-4 sm:grid-cols-2 sm:p-5">
                 <DetailList title="Top dishes · before tax">
+                  <li className="py-2 text-xs text-(--urqr-text-muted)">Item revenue is estimated from order-level refunds when an item-specific refund is unavailable.</li>
                   {outlet.topItems.length ? outlet.topItems.map((item) => <li key={item.key} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="min-w-0"><span className="block truncate font-semibold">{item.itemName}</span><span className="text-xs text-(--urqr-text-muted)">{item.quantity} sold · tax {money(item.taxTotal, outlet.currencyCode)}</span></span><span className="shrink-0 font-mono text-xs font-bold">{money(item.salesExTax, outlet.currencyCode)}</span></li>) : <li className="py-2 text-sm text-(--urqr-text-muted)">No paid dish sales in this range.</li>}
                 </DetailList>
                 <DetailList title="Tender mix">
@@ -139,18 +143,26 @@ export function ChainAnalyticsPage() {
                 const rawCount = cashCounts[outlet.hotelId] ?? outlet.countedCash?.toString() ?? "";
                 const countedCash = Number(rawCount);
                 if (!rawCount || !Number.isFinite(countedCash) || countedCash < 0) return;
-                cashClose.mutate({ hotelId: outlet.hotelId, countedCash });
+                cashClose.mutate({ hotelId: outlet.hotelId, countedCash, note: cashNotes[outlet.hotelId] ?? "" });
               }}>
                 <label className="grid gap-1 text-[11px] font-semibold text-(--urqr-text-secondary)">Counted cash for {to} ({outlet.currencyCode})<input aria-label={`Counted cash for ${outlet.hotelName}`} type="number" min="0" step="0.01" inputMode="decimal" value={cashCounts[outlet.hotelId] ?? (outlet.countedCash?.toString() ?? "")} onChange={(event) => setCashCounts((current) => ({ ...current, [outlet.hotelId]: event.target.value }))} className="h-10 rounded-lg border border-(--urqr-border-strong) bg-white px-3 text-sm text-(--urqr-text)" /></label>
+                <label className="grid gap-1 text-[11px] font-semibold text-(--urqr-text-secondary)">Correction note (optional)<input aria-label={`Cash close note for ${outlet.hotelName}`} maxLength={500} value={cashNotes[outlet.hotelId] ?? ""} onChange={(event) => setCashNotes((current) => ({ ...current, [outlet.hotelId]: event.target.value }))} className="h-10 rounded-lg border border-(--urqr-border-strong) bg-white px-3 text-sm text-(--urqr-text)" /></label>
                 <button type="submit" disabled={cashClose.isPending || report.data.pendingRollupDays > 0 || (cashCounts[outlet.hotelId] ?? outlet.countedCash?.toString() ?? "") === ""} className="h-10 rounded-lg bg-(--urqr-primary) px-3 text-sm font-bold text-white disabled:opacity-50">{cashClose.isPending ? "Saving…" : "Save cash close"}</button>
                 <span className="text-xs text-(--urqr-text-muted)">Variance compares the count with settled CASH tenders for this business day.</span>
               </form>}
+              {outlet.cashCloseChanges.length > 0 && <DetailList title="Cash close correction history">
+                {outlet.cashCloseChanges.map((change, index) => <li key={`${change.businessDate}-${change.changedAt}-${index}`} className="py-2 text-xs">
+                  <p className="font-semibold">{change.businessDate} · {change.previousCountedCash == null ? "Initial count" : `${money(change.previousCountedCash, outlet.currencyCode)} → `}{money(change.newCountedCash, outlet.currencyCode)}</p>
+                  <p className="mt-1 text-(--urqr-text-muted)">Changed by {change.actorId} · {new Date(change.changedAt).toLocaleString("en-IN")}{change.previousRecordedBy ? ` · prior actor ${change.previousRecordedBy}` : ""}</p>
+                  {(change.previousNote || change.note) && <p className="mt-1 text-(--urqr-text-muted)">Note: {change.note ?? "No note"}{change.previousNote ? ` · previous note: ${change.previousNote}` : ""}</p>}
+                </li>)}
+              </DetailList>}
             </article>
           ))}
           {report.data.chainTopItems?.length ? (
             <section aria-label="Top dishes across outlets" className="rounded-2xl border border-(--urqr-border) bg-(--urqr-surface) p-4 sm:p-5">
               <h2 className="text-sm font-bold uppercase tracking-wider text-(--urqr-text-secondary)">Top dishes across outlets · before tax</h2>
-              <p className="mt-1 text-xs text-(--urqr-text-muted)">Ranked by ex-tax sales within each currency. Canonical SKUs combine the same dish across branches.</p>
+              <p className="mt-1 text-xs text-(--urqr-text-muted)">Ranked by ex-tax sales within each currency. Linked canonical SKUs combine across branches; unmapped names stay outlet-specific.</p>
               <ol className="mt-3 grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
                 {report.data.chainTopItems.map((item, index) => (
                   <li key={`${item.currencyCode}-${item.key}`} className="flex items-center justify-between gap-3 border-t border-(--urqr-border) py-3 text-sm">
@@ -161,7 +173,7 @@ export function ChainAnalyticsPage() {
               </ol>
             </section>
           ) : null}
-          <p className="text-right text-[11px] text-(--urqr-text-muted)">Reporting uses each outlet’s timezone and business-day cutoff. Chair turns are counted once per chair session.</p>
+          <p className="text-right text-[11px] text-(--urqr-text-muted)">Reporting uses each hotel’s timezone and business-day cutoff. Sales use order creation date; finance settlement reports should use payment and refund dates.</p>
         </>
       ) : null}
     </main>

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,9 +32,16 @@ public class HotelKitchenStationService {
     );
 
     private final JdbcTemplate jdbc;
+    private final SaasCapacityGuard saasCapacity;
 
     public HotelKitchenStationService(JdbcTemplate jdbc) {
+        this(jdbc, null);
+    }
+
+    @Autowired
+    public HotelKitchenStationService(JdbcTemplate jdbc, SaasCapacityGuard saasCapacity) {
         this.jdbc = jdbc;
+        this.saasCapacity = saasCapacity;
     }
 
     @Transactional(readOnly = true)
@@ -82,6 +90,7 @@ public class HotelKitchenStationService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Station label must be between 1 and 80 characters");
         }
+        if (saasCapacity != null) saasCapacity.assertCanAddKitchenStations(hotelId, 1);
         Integer maxOrder = jdbc.queryForObject(
                 "SELECT coalesce(max(sort_order), 0) FROM hotel_kitchen_station WHERE hotel_id = ?",
                 Integer.class, hotelId);
@@ -125,27 +134,44 @@ public class HotelKitchenStationService {
                     "Station label must be between 1 and 80 characters");
         }
         boolean nextActive = active == null ? current.active() : active;
+        if (!current.active() && nextActive && saasCapacity != null) {
+            saasCapacity.assertCanAddKitchenStations(hotelId, 1);
+        }
+        if (current.active() && !nextActive) assertStationCanBeDisabled(hotelId, code);
         jdbc.update("""
                 UPDATE hotel_kitchen_station
                    SET label = ?, active = ?, updated_at = clock_timestamp()
                  WHERE hotel_id = ? AND code = ?
                 """, nextLabel, nextActive, hotelId, code);
 
-        if (current.active() && !nextActive) {
-            // Reassign menu items and cooks off a deactivated station to ALL so nothing is stranded.
-            jdbc.update("""
-                    UPDATE menu_item
-                       SET kitchen_station = 'ALL'
-                     WHERE hotel_id = ? AND kitchen_station = ?
-                    """, hotelId, code);
-            jdbc.update("""
-                    UPDATE staff_user
-                       SET kitchen_station = 'ALL'
-                     WHERE hotel_id = ? AND kitchen_station = ?
-                    """, hotelId, code);
-        }
-
         return new StationDto(code, nextLabel, nextActive, current.sortOrder());
+    }
+
+    private void assertStationCanBeDisabled(String hotelId, String code) {
+        Boolean assignedCook = jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM staff_user
+                                WHERE hotel_id = ? AND kitchen_station = ?
+                                  AND status = 'ACTIVE')
+                """, Boolean.class, hotelId, code);
+        Boolean assignedMenuItems = jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM menu_item
+                                WHERE hotel_id = ? AND kitchen_station = ? AND active = TRUE)
+                """, Boolean.class, hotelId, code);
+        Boolean activeWork = jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1
+                      FROM order_item item
+                      JOIN pos_order order_row ON order_row.hotel_id = item.hotel_id AND order_row.id = item.order_id
+                      JOIN menu_item menu ON menu.hotel_id = item.hotel_id AND menu.id = item.menu_item_id
+                     WHERE item.hotel_id = ? AND menu.kitchen_station = ?
+                       AND item.kitchen_status IN ('QUEUED', 'PREPARING', 'READY')
+                       AND order_row.status <> 'CANCELLED')
+                """, Boolean.class, hotelId, code);
+        if (Boolean.TRUE.equals(assignedCook) || Boolean.TRUE.equals(assignedMenuItems)
+                || Boolean.TRUE.equals(activeWork)) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT,
+                    "Reassign active cooks and menu items, and finish station work, before disabling this station");
+        }
     }
 
     @Transactional(readOnly = true)

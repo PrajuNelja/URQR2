@@ -124,9 +124,12 @@ public class ChainAnalyticsRollupWorker {
                 INSERT INTO chain_analytics_item_rollup
                   (hotel_id, business_date, item_key, item_name, quantity, sales_ex_tax, tax_total)
                 SELECT o.hotel_id, CAST(? AS date),
-                       COALESCE(NULLIF(UPPER(BTRIM(oi.canonical_sku_snapshot)), ''),
-                           NULLIF(REGEXP_REPLACE(LOWER(BTRIM(oi.name_snapshot)), '[^[:alnum:]]+', '-', 'g'), ''),
-                           'UNNAMED'),
+                       CASE WHEN NULLIF(BTRIM(oi.canonical_sku_snapshot), '') IS NOT NULL
+                           THEN 'SKU:' || UPPER(BTRIM(oi.canonical_sku_snapshot))
+                           WHEN NULLIF(REGEXP_REPLACE(LOWER(BTRIM(oi.name_snapshot)), '[^[:alnum:]]+', '-', 'g'), '') IS NOT NULL
+                           THEN 'HOTEL:' || o.hotel_id || ':NAME:'
+                               || REGEXP_REPLACE(LOWER(BTRIM(oi.name_snapshot)), '[^[:alnum:]]+', '-', 'g')
+                           ELSE 'HOTEL:' || o.hotel_id || ':UNNAMED' END,
                        MIN(oi.name_snapshot), SUM(oi.quantity),
                        SUM(GREATEST(oi.line_total - oi.tax_cgst - oi.tax_sgst - oi.tax_vat, 0)
                            * GREATEST(o.grand_total - o.refunded_amount, 0) / NULLIF(o.grand_total, 0)),
@@ -136,8 +139,13 @@ public class ChainAnalyticsRollupWorker {
                  WHERE o.hotel_id = ? AND o.status = 'COMPLETED' AND o.payment_status = 'PAID'
                    AND o.created_at >= ? AND o.created_at < ?
                    AND COALESCE(oi.kitchen_status, 'QUEUED') <> 'CANCELLED'
-                 GROUP BY o.hotel_id, COALESCE(NULLIF(UPPER(BTRIM(oi.canonical_sku_snapshot)), ''),
-                     NULLIF(REGEXP_REPLACE(LOWER(BTRIM(oi.name_snapshot)), '[^[:alnum:]]+', '-', 'g'), ''), 'UNNAMED')
+                 GROUP BY o.hotel_id, CASE
+                     WHEN NULLIF(BTRIM(oi.canonical_sku_snapshot), '') IS NOT NULL
+                     THEN 'SKU:' || UPPER(BTRIM(oi.canonical_sku_snapshot))
+                     WHEN NULLIF(REGEXP_REPLACE(LOWER(BTRIM(oi.name_snapshot)), '[^[:alnum:]]+', '-', 'g'), '') IS NOT NULL
+                     THEN 'HOTEL:' || o.hotel_id || ':NAME:'
+                         || REGEXP_REPLACE(LOWER(BTRIM(oi.name_snapshot)), '[^[:alnum:]]+', '-', 'g')
+                     ELSE 'HOTEL:' || o.hotel_id || ':UNNAMED' END
                 """, day.businessDate(), day.hotelId(), Timestamp.from(bounds.startsAt()), Timestamp.from(bounds.endsAt()));
         jdbc.update("DELETE FROM chain_analytics_rollup_queue WHERE hotel_id = ? AND business_date = ?",
                 day.hotelId(), day.businessDate());

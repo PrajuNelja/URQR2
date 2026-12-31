@@ -15,6 +15,9 @@ public interface SaasCapacityGuard {
     /** Checks active Manager or non-Manager staff capacity before an account is activated. */
     void assertCanAddStaff(String hotelId, String roleName, int count);
 
+    /** Checks active kitchen station capacity before a station is created or enabled. */
+    void assertCanAddKitchenStations(String hotelId, int count);
+
     /** Blocks new chair sessions after grace or on soft-locked chairs, preserving open sessions. */
     void assertCanStartChairOrder(String hotelId, String chairCode);
 }

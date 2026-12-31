@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -78,15 +79,16 @@ public class SaasBillingController {
                 new SaasSubscriptionService.PlanChangeRequest(request.planCode(), request.billingInterval(), request.atCycleEnd()));
     }
 
-    @PostMapping("/activate-for-testing")
-    @Operation(summary = "Activate a published plan without payment in an enabled testing environment")
-    public SaasSubscriptionService.TestPlanActivationResult activateForTesting(
-            @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody SecureTestPlanActivationRequest request) {
+    @PostMapping("/activation-requests")
+    @Operation(summary = "Request test activation of a published plan for selected hotels and kitchen stations")
+    public SaasSubscriptionService.PlanActivationRequestView requestPlanActivation(
+            @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody SecurePlanActivationRequest request) {
         String groupId = groupId(jwt);
         String adminId = tenant.userId(jwt);
         reauth.requirePassword(groupId, adminId, request.password());
-        return billing.activatePlanForTesting(groupId, adminId,
-                new SaasSubscriptionService.TestPlanActivationRequest(request.planCode(), request.billingInterval()));
+        return billing.requestPlanActivation(groupId, adminId,
+                new SaasSubscriptionService.PlanActivationRequestSubmission(request.planCode(),
+                        request.billingInterval(), request.hotelSelections()));
     }
 
     @PostMapping("/cancel")
@@ -111,7 +113,7 @@ public class SaasBillingController {
             @NotBlank String billingInterval, Boolean startTrial) { }
     public record SecurePlanChangeRequest(@NotBlank String password, @NotBlank String planCode,
             @NotBlank String billingInterval, Boolean atCycleEnd) { }
-    public record SecureTestPlanActivationRequest(@NotBlank String password, @NotBlank String planCode,
-            @NotBlank String billingInterval) { }
+    public record SecurePlanActivationRequest(@NotBlank String password, @NotBlank String planCode,
+            @NotBlank String billingInterval, @NotNull List<SaasSubscriptionService.PlanHotelSelectionRequest> hotelSelections) { }
     public record SecureCancelRequest(@NotBlank String password, boolean atPeriodEnd) { }
 }

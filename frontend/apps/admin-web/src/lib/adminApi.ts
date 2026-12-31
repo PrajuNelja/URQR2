@@ -309,6 +309,7 @@ export const SaasPlanSchema = z.object({
   annualPricePaise: z.number().nullable(),
   maxHotels: z.number().int().nullable(),
   maxActiveChairsPerHotel: z.number().int().nullable(),
+  maxActiveStationsPerHotel: z.number().int().nullable().optional().default(null),
   maxManagersPerHotel: z.number().int().nullable().optional().default(null),
   maxStaffPerHotel: z.number().int().nullable().optional().default(null),
   trialDays: z.number().int(),
@@ -336,6 +337,7 @@ export const ChainAnalyticsTopItemSchema = z.object({
 export const ChainAnalyticsOutletSchema = z.object({
   hotelId: z.string(),
   hotelName: z.string(),
+  hotelStatus: z.string().optional().default("ACTIVE"),
   currencyCode: z.string().length(3),
   timezone: z.string(),
   paidOrderCount: z.number().int().nonnegative(),
@@ -348,12 +350,28 @@ export const ChainAnalyticsOutletSchema = z.object({
   discountTotal: z.number(),
   chairTurns: z.number().int().nonnegative(),
   averageChairTurnSeconds: z.number().nonnegative(),
+  medianChairTurnSeconds: z.number().nonnegative().optional().default(0),
+  p90ChairTurnSeconds: z.number().nonnegative().optional().default(0),
+  openChairSessions: z.number().int().nonnegative().optional().default(0),
+  oldestOpenChairSessionSeconds: z.number().nonnegative().optional().default(0),
+  activeChairCount: z.number().int().nonnegative().optional().default(0),
+  turnsPerActiveChair: z.number().nonnegative().optional().default(0),
   expectedCash: z.number().optional().default(0),
   countedCash: z.number().nullable().optional(),
   cashVariance: z.number().nullable().optional(),
   hasCashCount: z.boolean().optional().default(false),
   tenders: z.array(ChainAnalyticsTenderSchema),
   topItems: z.array(ChainAnalyticsTopItemSchema),
+  cashCloseChanges: z.array(z.object({
+    businessDate: z.string(),
+    previousCountedCash: z.number().nullable(),
+    newCountedCash: z.number(),
+    previousRecordedBy: z.string().nullable(),
+    actorId: z.string(),
+    previousNote: z.string().nullable(),
+    note: z.string().nullable(),
+    changedAt: z.string(),
+  })).optional().default([]),
 });
 export const ChainAnalyticsReportSchema = z.object({
   from: z.string(),
@@ -361,6 +379,7 @@ export const ChainAnalyticsReportSchema = z.object({
   generatedAt: z.string(),
   outlets: z.array(ChainAnalyticsOutletSchema),
   pendingRollupDays: z.number().int().nonnegative().optional().default(0),
+  lastRollupRefreshedAt: z.string().nullable().optional().default(null),
   chainTopItems: z.array(z.object({
     key: z.string(),
     itemName: z.string(),
@@ -398,6 +417,7 @@ export async function recordPropertyGroupCashClose(input: {
   hotelId: string;
   businessDate: string;
   countedCash: number;
+  note?: string | null;
 }): Promise<void> {
   await apiClient.put<void>("/property-admin/analytics/chain/cash-close", input);
 }
@@ -433,6 +453,7 @@ export const SaasSubscriptionSchema = z.object({
   version: z.number().int(),
   maxHotels: z.number().int().nullable(),
   maxActiveChairsPerHotel: z.number().int().nullable(),
+  maxActiveStationsPerHotel: z.number().int().nullable().optional().default(null),
   maxManagersPerHotel: z.number().int().nullable().optional().default(null),
   maxStaffPerHotel: z.number().int().nullable().optional().default(null),
 });
@@ -444,13 +465,36 @@ export const SaasHotelQuotaSchema = z.object({
   hotelStatus: z.string(),
   activeChairs: z.number().int().nonnegative(),
   chairAllowance: z.number().int().nullable(),
+  activeStations: z.number().int().nonnegative().optional().default(0),
+  stationAllowance: z.number().int().nullable().optional().default(null),
   softLockedChairs: z.number().int().nonnegative(),
   quotaMultiplier: z.number(),
   activeManagers: z.number().int().nonnegative().optional().default(0),
   managerAllowance: z.number().int().nullable().optional().default(null),
   activeStaff: z.number().int().nonnegative().optional().default(0),
   staffAllowance: z.number().int().nullable().optional().default(null),
+  activeStationOptions: z.array(z.object({ code: z.string(), label: z.string() })).optional().default([]),
+  includedInPlan: z.boolean().optional().default(false),
 });
+export const SaasPlanHotelSelectionSchema = z.object({
+  hotelId: z.string(),
+  hotelName: z.string(),
+  stations: z.array(z.object({ code: z.string(), label: z.string() })),
+});
+export const SaasPlanActivationRequestSchema = z.object({
+  requestId: z.string(),
+  hotelGroupId: z.string(),
+  groupName: z.string(),
+  requestedBy: z.string(),
+  createdAt: z.string(),
+  planCode: z.string(),
+  planName: z.string(),
+  billingInterval: z.string(),
+  status: z.string(),
+  decisionNote: z.string().nullable(),
+  selectedHotels: z.array(SaasPlanHotelSelectionSchema),
+});
+export type SaasPlanActivationRequest = z.infer<typeof SaasPlanActivationRequestSchema>;
 export const SaasInvoiceSchema = z.object({
   id: z.string(),
   invoiceNumber: z.string(),
@@ -484,6 +528,7 @@ export const SaasBillingOverviewSchema = z.object({
   totalActiveChairs: z.number().int().nonnegative(),
   gstRateBasisPoints: z.number().int(),
   sacCode: z.string(),
+  latestPlanActivationRequest: SaasPlanActivationRequestSchema.nullable().optional().default(null),
 });
 export type SaasBillingOverview = z.infer<typeof SaasBillingOverviewSchema>;
 
@@ -495,6 +540,16 @@ export async function fetchPropertySaasBilling(): Promise<SaasBillingOverview> {
 export async function listPropertySaasPlans(): Promise<SaasPlan[]> {
   const res = await apiClient.get<unknown>("/property-admin/billing/plans");
   return z.array(SaasPlanSchema).parse(res.data);
+}
+
+export async function requestPropertySaasPlanActivation(payload: {
+  password: string;
+  planCode: string;
+  billingInterval: "MONTHLY" | "ANNUAL";
+  hotelSelections: Array<{ hotelId: string; stationCodes: string[] }>;
+}): Promise<SaasPlanActivationRequest> {
+  const res = await apiClient.post<unknown>("/property-admin/billing/activation-requests", payload);
+  return SaasPlanActivationRequestSchema.parse(res.data);
 }
 
 export async function savePropertySaasBillingProfile(payload: {
@@ -520,18 +575,6 @@ export async function startPropertySaasCheckout(payload: {
   return z.object({
     checkoutUrl: z.string().url(), status: z.string(), planCode: z.string(),
     billingInterval: z.string(), trialEndsAt: z.string().nullable(),
-  }).parse(res.data);
-}
-
-export async function activatePropertySaasPlanForTesting(payload: {
-  password: string;
-  planCode: string;
-  billingInterval: "MONTHLY" | "ANNUAL";
-}): Promise<{ planCode: string; planName: string; billingInterval: string; status: string; paymentRequired: boolean }> {
-  const res = await apiClient.post<unknown>("/property-admin/billing/activate-for-testing", payload);
-  return z.object({
-    planCode: z.string(), planName: z.string(), billingInterval: z.string(),
-    status: z.string(), paymentRequired: z.boolean(),
   }).parse(res.data);
 }
 
@@ -562,6 +605,26 @@ export async function dismissPropertyBillingNotice(noticeId: string): Promise<vo
 export async function listPlatformSaasPlans(): Promise<SaasPlan[]> {
   const res = await apiClient.get<unknown>("/platform/saas-plans");
   return z.array(SaasPlanSchema).parse(res.data);
+}
+
+export async function listPlatformSaasActivationRequests(): Promise<SaasPlanActivationRequest[]> {
+  const res = await apiClient.get<unknown>("/platform/saas-plans/activation-requests");
+  return z.array(SaasPlanActivationRequestSchema).parse(res.data);
+}
+
+export async function approvePlatformSaasActivationRequest(requestId: string): Promise<SaasPlanActivationRequest> {
+  const res = await apiClient.put<unknown>(
+    `/platform/saas-plans/activation-requests/${encodeURIComponent(requestId)}/approve`,
+  );
+  return SaasPlanActivationRequestSchema.parse(res.data);
+}
+
+export async function rejectPlatformSaasActivationRequest(requestId: string, note: string): Promise<SaasPlanActivationRequest> {
+  const res = await apiClient.put<unknown>(
+    `/platform/saas-plans/activation-requests/${encodeURIComponent(requestId)}/reject`,
+    { note },
+  );
+  return SaasPlanActivationRequestSchema.parse(res.data);
 }
 
 export async function configurePlatformSaasPlan(
