@@ -552,7 +552,7 @@ class KitchenServiceTest {
         private static CachedRowSet resultSet(List<TicketRow> rows) throws SQLException {
             CachedRowSet result = RowSetProvider.newFactory().createCachedRowSet();
             RowSetMetaDataImpl metadata = new RowSetMetaDataImpl();
-            metadata.setColumnCount(24);
+            metadata.setColumnCount(25);
             setColumn(metadata, 1, "id", Types.VARCHAR);
             setColumn(metadata, 2, "order_number", Types.VARCHAR);
             setColumn(metadata, 3, "kitchen_status", Types.VARCHAR);
@@ -577,6 +577,7 @@ class KitchenServiceTest {
             setColumn(metadata, 22, "order_type", Types.VARCHAR);
             setColumn(metadata, 23, "image_url", Types.VARCHAR);
             setColumn(metadata, 24, "waiter_name", Types.VARCHAR);
+            setColumn(metadata, 25, "menu_item_id", Types.VARCHAR);
             result.setMetaData(metadata);
             for (TicketRow row : rows) {
                 result.moveToInsertRow();
@@ -596,7 +597,7 @@ class KitchenServiceTest {
                 result.updateInt(13, row.quantity());
                 putString(result, 14, row.customerNote());
                 putString(result, 15, row.addons());
-                putString(result, 16, "ALL");
+                putString(result, 16, null);
                 putString(result, 17, row.kitchenStatus());
                 if (row.kitchenUpdatedAt() == null) result.updateNull(18);
                 else result.updateTimestamp(18, Timestamp.from(row.kitchenUpdatedAt()));
@@ -606,6 +607,7 @@ class KitchenServiceTest {
                 putString(result, 22, row.orderType());
                 putString(result, 23, null);
                 putString(result, 24, null);
+                putString(result, 25, null);
                 result.insertRow();
             }
             result.moveToCurrentRow();

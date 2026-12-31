@@ -219,9 +219,10 @@ export function KitchenTicketCard(props: Props) {
               level: "urgent",
             };
           }
-          if (ticket.etaMinMinutes != null && ticket.etaMaxMinutes != null && props.laneStatus !== "READY") {
+          const ticketEta = ticket.etaMaxMinutes ?? ticket.etaMinMinutes;
+          if (ticketEta != null && props.laneStatus !== "READY") {
             return {
-              label: `~${ticket.etaMinMinutes}–${ticket.etaMaxMinutes}m · ${base.label}`,
+              label: `${ticketEta} min · ${base.label}`,
               level: base.level,
             };
           }
@@ -311,9 +312,10 @@ export function KitchenTicketCard(props: Props) {
                         <span>
                           {item.stationLabel ? "· " : ""}LATE{item.overdueMinutes ? ` +${item.overdueMinutes}m` : ""}
                         </span>
-                      ) : item.etaMinMinutes != null && item.etaMaxMinutes != null && props.laneStatus !== "READY" ? (
+                      ) : (item.etaMaxMinutes ?? item.etaMinMinutes) != null && props.laneStatus !== "READY" ? (
                         <span>
-                          {item.stationLabel ? "· " : ""}~{item.etaMinMinutes}–{item.etaMaxMinutes}m
+                          {item.stationLabel ? "· " : ""}
+                          {item.etaMaxMinutes ?? item.etaMinMinutes} min
                         </span>
                       ) : null}
                     </div>

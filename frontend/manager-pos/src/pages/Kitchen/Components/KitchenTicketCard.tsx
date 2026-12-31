@@ -289,8 +289,8 @@ export function KitchenTicketCard({
           <span>
             {serverOverdue && parcelReadyRemainingMs === null
               ? `LATE${ticket.overdueMinutes ? ` +${ticket.overdueMinutes}m` : ""} · ${displayTimer}`
-              : !isCancelledMidPrep && !isReadyOrServed && ticket.etaMinMinutes != null && ticket.etaMaxMinutes != null && parcelReadyRemainingMs === null
-                ? `~${ticket.etaMinMinutes}–${ticket.etaMaxMinutes}m · ${displayTimer}`
+              : !isCancelledMidPrep && !isReadyOrServed && (ticket.etaMaxMinutes ?? ticket.etaMinMinutes) != null && parcelReadyRemainingMs === null
+                ? `${ticket.etaMaxMinutes ?? ticket.etaMinMinutes} min · ${displayTimer}`
                 : displayTimer}
           </span>
         </span>
@@ -415,9 +415,10 @@ export function KitchenTicketCard({
                           <span>
                             {group.stationLabel ? "· " : ""}LATE{group.overdueMinutes ? ` +${group.overdueMinutes}m` : ""}
                           </span>
-                        ) : group.etaMinMinutes != null && group.etaMaxMinutes != null && !isReadyOrServed ? (
+                        ) : (group.etaMaxMinutes ?? group.etaMinMinutes) != null && !isReadyOrServed ? (
                           <span>
-                            {group.stationLabel ? "· " : ""}~{group.etaMinMinutes}–{group.etaMaxMinutes}m
+                            {group.stationLabel ? "· " : ""}
+                            {group.etaMaxMinutes ?? group.etaMinMinutes} min
                           </span>
                         ) : null}
                       </span>
