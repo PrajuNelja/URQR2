@@ -281,3 +281,68 @@ export function getSelfPayCardValidationError(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   return "Card payment could not be completed.";
 }
+
+export interface SplitRoundTokenCandidate {
+  orderId: string;
+  trackingToken?: string | null;
+}
+
+/**
+ * Ensures split-bill navigation never pairs one orderId with a trackingToken
+ * minted for a different order (which would trigger 403 on Confirmed / Receipt).
+ */
+export function resolveSettledSplitNavigationTarget(params: {
+  preferredOrderId?: string | null;
+  preferredTrackingToken?: string | null;
+  allowPreferredToken?: boolean;
+  rounds: ReadonlyArray<SplitRoundTokenCandidate>;
+  settledTrackingToken?: string | null;
+  lookupStoredToken?: (orderId: string) => string | null | undefined;
+}): { orderId: string; trackingToken: string } {
+  const {
+    preferredOrderId,
+    preferredTrackingToken,
+    allowPreferredToken = true,
+    rounds,
+    settledTrackingToken,
+    lookupStoredToken,
+  } = params;
+
+  const cleanPreferredId = preferredOrderId?.trim() || "";
+  const cleanPreferredToken =
+    allowPreferredToken && preferredTrackingToken?.trim()
+      ? preferredTrackingToken.trim()
+      : "";
+
+  const tokenForOrder = (id: string): string => {
+    if (!id) return "";
+    if (id === cleanPreferredId && cleanPreferredToken) {
+      return cleanPreferredToken;
+    }
+    const fromRound = rounds.find((r) => r.orderId === id)?.trackingToken?.trim();
+    if (fromRound) return fromRound;
+    if (rounds[0]?.orderId === id && settledTrackingToken?.trim()) {
+      return settledTrackingToken.trim();
+    }
+    return lookupStoredToken?.(id)?.trim() || "";
+  };
+
+  if (cleanPreferredId) {
+    const matched = tokenForOrder(cleanPreferredId);
+    if (matched) {
+      return { orderId: cleanPreferredId, trackingToken: matched };
+    }
+  }
+
+  for (const round of rounds) {
+    const tok = tokenForOrder(round.orderId);
+    if (tok) {
+      return { orderId: round.orderId, trackingToken: tok };
+    }
+  }
+
+  return {
+    orderId: cleanPreferredId || rounds[0]?.orderId || "",
+    trackingToken: cleanPreferredToken,
+  };
+}

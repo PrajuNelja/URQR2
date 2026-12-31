@@ -1292,22 +1292,56 @@ export async function fetchPublicOrder(
       response.data && typeof response.data === "object"
         ? (response.data as Record<string, unknown>)
         : {};
-    const normalized =
-      typeof raw.tableCode === "string"
-        ? raw
-        : {
-            ...raw,
-            tableCode:
-              typeof raw.chairCode === "string" && raw.chairCode.trim()
-                ? raw.chairCode.trim()
-                : (useSessionStore.getState().chairCode ?? "CHAIR"),
-            tableLabel:
-              typeof raw.tableLabel === "string" && raw.tableLabel.trim()
-                ? raw.tableLabel
-                : typeof raw.chairCode === "string" && raw.chairCode.trim()
-                  ? `Chair ${raw.chairCode.trim()}`
-                  : (useSessionStore.getState().tableLabel ?? undefined),
-          };
+    const cleanNonEmpty = (value: unknown): string | undefined =>
+      typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+    const chairCodeFallback = cleanNonEmpty(raw.chairCode);
+    const resolvedTableCode =
+      cleanNonEmpty(raw.tableCode) ??
+      chairCodeFallback ??
+      cleanNonEmpty(useSessionStore.getState().chairCode) ??
+      "CHAIR";
+    const resolvedTableLabel =
+      cleanNonEmpty(raw.tableLabel) ??
+      (chairCodeFallback
+        ? `Chair ${chairCodeFallback}`
+        : cleanNonEmpty(useSessionStore.getState().tableLabel));
+    const resolvedHotelName = cleanNonEmpty(raw.hotelName);
+    const rawItems = Array.isArray(raw.items) ? raw.items : [];
+    const normalizedItems = rawItems.map((entry) => {
+      if (!entry || typeof entry !== "object") return entry;
+      const item = entry as Record<string, unknown>;
+      const validKitchenStatus =
+        typeof item.kitchenStatus === "string" &&
+        ["QUEUED", "PREPARING", "READY", "SERVED", "CANCELLED"].includes(
+          item.kitchenStatus,
+        )
+          ? item.kitchenStatus
+          : undefined;
+      return {
+        ...item,
+        ...(validKitchenStatus !== undefined
+          ? { kitchenStatus: validKitchenStatus }
+          : { kitchenStatus: undefined }),
+        ...(typeof item.basePrepMinutes === "number" && item.basePrepMinutes <= 0
+          ? { basePrepMinutes: null }
+          : {}),
+      };
+    });
+    const normalized: Record<string, unknown> = {
+      ...raw,
+      tableCode: resolvedTableCode,
+      items: normalizedItems,
+    };
+    if (resolvedTableLabel) {
+      normalized.tableLabel = resolvedTableLabel;
+    } else {
+      delete normalized.tableLabel;
+    }
+    if (resolvedHotelName) {
+      normalized.hotelName = resolvedHotelName;
+    } else {
+      delete normalized.hotelName;
+    }
     return PublicOrderTrackingExtendedSchema.parse(normalized);
   } catch (error) {
     throw mapCustomerApiError(error);
