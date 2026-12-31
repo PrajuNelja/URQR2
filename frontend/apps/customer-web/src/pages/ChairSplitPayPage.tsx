@@ -6,6 +6,7 @@ import { ChairSplitBillPanel } from "../components/ChairSplitBillPanel";
 import { StitchCheckoutShell } from "../components/StitchCheckoutShell";
 import { fetchChairSplitState } from "../lib/customerApi";
 import { customerQueryKeys } from "../lib/queryClient";
+import { resolveSettledSplitNavigationTarget } from "../lib/selfPayContext";
 import { formatCustomerSeatLabel, CHAIR_ROUTE_SENTINEL, useSessionStore } from "../stores/sessionStore";
 
 export interface ChairSplitPayPageProps {
@@ -59,10 +60,15 @@ export function ChairSplitPayPage({
       splitState.remainingDuePaise === 0 &&
       splitState.pendingOnlinePaise === 0 &&
       splitState.pendingCashPaise === 0;
-    const primaryOrder = splitState.orders[0];
-    const resolvedToken =
-      splitState.settledTrackingToken || primaryOrder?.trackingToken || null;
-    if (!isSettled || !primaryOrder || !resolvedToken) return;
+    const target = resolveSettledSplitNavigationTarget({
+      preferredOrderId: splitState.orders[0]?.orderId,
+      allowPreferredToken: false,
+      rounds: splitState.orders,
+      settledTrackingToken: splitState.settledTrackingToken,
+      lookupStoredToken: (id) =>
+        useSessionStore.getState().getTrackingTokenForOrder(id),
+    });
+    if (!isSettled || !target.orderId || !target.trackingToken) return;
 
     redirectedRef.current = true;
     if (qrToken) {
@@ -71,7 +77,9 @@ export function ChairSplitPayPage({
     const orderIds: string[] = [];
     for (const round of splitState.orders) {
       orderIds.push(round.orderId);
-      const tok = round.trackingToken || (round.orderId === primaryOrder.orderId ? resolvedToken : null);
+      const tok =
+        round.trackingToken ||
+        (round.orderId === target.orderId ? target.trackingToken : null);
       if (tok) {
         setActiveOrder({
           orderId: round.orderId,
@@ -86,8 +94,8 @@ export function ChairSplitPayPage({
     recordSettledBillBatch(orderIds);
     void navigate({
       to: "/order/$orderId/confirmed",
-      params: { orderId: primaryOrder.orderId },
-      search: { token: resolvedToken },
+      params: { orderId: target.orderId },
+      search: { token: target.trackingToken },
       replace: true,
     });
   }, [

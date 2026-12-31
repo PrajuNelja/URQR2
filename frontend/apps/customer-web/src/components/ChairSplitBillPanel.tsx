@@ -38,8 +38,12 @@ import {
 import { formatINR } from "../lib/money";
 import { subscribeToPublicOrder } from "../lib/publicRealtimeClient";
 import { customerQueryKeys } from "../lib/queryClient";
-import { saveSelfPayDraft, type SelfPayDraft } from "../lib/selfPayContext";
-import { useSessionStore } from "../stores/sessionStore";
+import {
+  resolveSettledSplitNavigationTarget,
+  saveSelfPayDraft,
+  type SelfPayDraft,
+} from "../lib/selfPayContext";
+import { CHAIR_ROUTE_SENTINEL, useSessionStore } from "../stores/sessionStore";
 import { ThermalReceiptSheet } from "./ThermalReceiptSheet";
 
 export interface ChairSplitBillPanelProps {
@@ -90,6 +94,8 @@ export function ChairSplitBillPanel({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const setPaymentSelection = useSessionStore((s) => s.setPaymentSelection);
+  const recordSettledBillBatch = useSessionStore((s) => s.recordSettledBillBatch);
+  const setActiveOrder = useSessionStore((s) => s.setActiveOrder);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
@@ -313,6 +319,25 @@ export function ChairSplitBillPanel({
         return;
       }
 
+      const routeTarget = resolveSettledSplitNavigationTarget({
+        preferredOrderId: targetOrderId,
+        preferredTrackingToken: trackingToken,
+        allowPreferredToken: Boolean(trackingToken && targetOrderId === orderId),
+        rounds: splitState?.orders ?? [],
+        settledTrackingToken: splitState?.settledTrackingToken,
+        lookupStoredToken: (id) =>
+          useSessionStore.getState().getTrackingTokenForOrder(id),
+      });
+      const routeOrderId =
+        routeTarget.trackingToken && routeTarget.orderId
+          ? routeTarget.orderId
+          : orderId && trackingToken
+            ? orderId
+            : targetOrderId;
+      const routeToken =
+        routeTarget.trackingToken ||
+        (routeOrderId === orderId ? trackingToken : undefined);
+
       const unitSelectionList =
         activeMode === "ITEM_UNIT"
           ? selectedUnits
@@ -324,7 +349,7 @@ export function ChairSplitBillPanel({
           : undefined;
 
       const nextDraft: SelfPayDraft = {
-        orderId: targetOrderId,
+        orderId: routeOrderId,
         intentId: res.intentId,
         method: res.method === "CARD" ? "CARD" : "UPI",
         amountPaise: res.amountPaise,
@@ -358,9 +383,9 @@ export function ChairSplitBillPanel({
       const splitTok = splitJoinToken || splitState?.splitJoinToken;
       void navigate({
         to: targetRoute,
-        params: { orderId: targetOrderId },
+        params: { orderId: routeOrderId },
         search: {
-          ...(trackingToken ? { token: trackingToken } : {}),
+          ...(routeToken ? { token: routeToken } : {}),
           ...(splitTok ? { st: splitTok } : {}),
           intentId: res.intentId,
         },
@@ -478,11 +503,11 @@ export function ChairSplitBillPanel({
   return (
     <div data-testid="chair-split-bill-panel" className="flex flex-col gap-3 min-w-0">
       {/* Progress & Totals Summary Card (Scenarios 1.5, 1.7, 1.19) */}
-      <div className="flex flex-col gap-2.5 rounded-[14px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-3.5 shadow-2xs">
+      <div className="flex flex-col gap-2.5 rounded-[14px] border border-[#E4D8C3] bg-[#FFFDF9] p-3.5 shadow-[0_2px_8px_rgba(59,42,30,0.03)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
-            <Users className="h-4 w-4 shrink-0 text-[var(--urqr-primary)]" aria-hidden="true" />
-            <span className="truncate text-xs font-extrabold text-[var(--urqr-text)]">
+            <Users className="h-4 w-4 shrink-0 text-[#5C3D26]" aria-hidden="true" />
+            <span className="truncate text-[13px] font-extrabold text-[#2B1F17]">
               Split Chair Bill · {splitState.chairCode}
             </span>
             {splitState.payOnly ? (
@@ -495,7 +520,7 @@ export function ChairSplitBillPanel({
             <button
               type="button"
               onClick={onRequestFullBill}
-              className="shrink-0 cursor-pointer text-[11px] font-semibold text-[var(--urqr-primary)] underline"
+              className="shrink-0 cursor-pointer text-[11px] font-semibold text-[#5C3D26] underline"
             >
               Pay Full Bill Instead
             </button>
@@ -517,37 +542,41 @@ export function ChairSplitBillPanel({
           </div>
         ) : null}
 
-        {/* Progress Bar */}
-        <div className="space-y-1">
-          <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--urqr-surface-container)]">
+        {/* Clean Ledger Summary + Progress */}
+        <div className="flex flex-col gap-1.5 text-[12px]">
+          <div className="flex items-center justify-between text-[#78695B]">
+            <span>Full Bill</span>
+            <span className="font-mono font-bold tabular-nums text-[#2B1F17]">
+              {formatINR(splitState.grandTotalPaise)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-[#2E7D32]">
+            <span>Paid So Far ({paidPercent}%)</span>
+            <span className="font-mono font-bold tabular-nums">
+              −{formatINR(splitState.paidPaise)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-[#78695B]">
+            <span>Locked / Pending</span>
+            <span className="font-mono font-semibold tabular-nums text-[#2B1F17]">
+              {formatINR(splitState.pendingOnlinePaise + splitState.pendingCashPaise)}
+            </span>
+          </div>
+          <div className="my-0.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFE4D2]">
             <div
-              className="h-full rounded-full bg-[var(--urqr-primary)] transition-all duration-300"
+              className="h-full rounded-full bg-[#2E7D32] transition-all duration-300"
               style={{ width: `${paidPercent}%` }}
             />
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span className="font-medium text-[var(--urqr-text-muted)]">
-              Paid {formatINR(splitState.paidPaise)} of {formatINR(splitState.grandTotalPaise)} ({paidPercent}%)
-            </span>
+          <div className="flex items-center justify-between rounded-[10px] border border-[#A7D7A2] bg-[#EEF6EC] px-3 py-2">
+            <span className="text-[13px] font-bold text-[#2B1F17]">Remaining Due</span>
             <span
               data-testid="split-remaining-due"
-              className="font-mono font-extrabold tabular-nums text-[var(--urqr-primary-active)]"
+              className="font-mono text-[15px] font-extrabold tabular-nums text-[#2E7D32]"
             >
-              {formatINR(splitState.remainingDuePaise)} left
+              {formatINR(splitState.remainingDuePaise)}
             </span>
           </div>
-          {splitState.pendingOnlinePaise > 0 || splitState.pendingCashPaise > 0 ? (
-            <p className="text-[10.5px] text-amber-800">
-              Pending from friends:{" "}
-              <span className="font-mono font-bold">
-                {formatINR(splitState.pendingOnlinePaise + splitState.pendingCashPaise)}
-              </span>{" "}
-              · Available now:{" "}
-              <span className="font-mono font-bold">
-                {formatINR(splitState.availableToReservePaise)}
-              </span>
-            </p>
-          ) : null}
         </div>
       </div>
 
@@ -694,10 +723,10 @@ export function ChairSplitBillPanel({
                       totalShares: tab.id === "EQUAL" ? effectiveSharesCount : undefined,
                     })
                   }
-                  className={`min-h-[38px] cursor-pointer rounded-[10px] border px-2 py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                  className={`min-h-[38px] cursor-pointer rounded-[10px] border px-2 py-1.5 text-xs font-bold transition-all disabled:cursor-not-allowed disabled:opacity-45 ${
                     isSelected
-                      ? "border-[var(--urqr-primary)] bg-[var(--urqr-primary)] text-white"
-                      : "border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] text-[var(--urqr-text)] hover:bg-[var(--urqr-surface-container)]"
+                      ? "border-[#5C3D26] bg-[#5C3D26] text-white shadow-2xs"
+                      : "border-[#E4D8C3] bg-[#FAF3E6] text-[#3B2A1E] hover:bg-[#EFE4D2]"
                   }`}
                 >
                   {tab.label}
@@ -966,7 +995,7 @@ export function ChairSplitBillPanel({
                 (activeMode === "ITEM_UNIT" && selectedUnits.length === 0)
               }
               onClick={() => createShareMutation.mutate({ payAllRemaining: false })}
-              className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[var(--urqr-primary)] px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-[var(--urqr-primary-active)] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#5C3D26] px-4 py-2.5 text-sm font-bold text-white shadow-[0_6px_14px_rgba(92,61,38,0.22)] transition hover:bg-[#49301D] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {createShareMutation.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1008,13 +1037,29 @@ export function ChairSplitBillPanel({
               <button
                 type="button"
                 data-testid="split-view-full-receipt-btn"
-                onClick={() =>
+                onClick={() => {
+                  const batchIds = Array.from(
+                    new Set([orderId, ...splitState.orders.map((o) => o.orderId)]),
+                  );
+                  for (const round of splitState.orders) {
+                    if (round.trackingToken) {
+                      setActiveOrder({
+                        orderId: round.orderId,
+                        orderNumber: round.orderNumber,
+                        trackingToken: round.trackingToken,
+                        hotelCode: CHAIR_ROUTE_SENTINEL,
+                        tableCode: splitState.chairCode || chairCode,
+                        createdAt: new Date().toISOString(),
+                      });
+                    }
+                  }
+                  recordSettledBillBatch(batchIds);
                   void navigate({
                     to: "/order/$orderId/receipt",
                     params: { orderId },
                     search: { token: trackingToken },
-                  })
-                }
+                  });
+                }}
                 className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-[#15803D] px-2.5 text-[10.5px] font-bold text-white shadow-2xs hover:bg-[#166534]"
               >
                 <Receipt className="h-3 w-3" />
@@ -1097,6 +1142,22 @@ export function ChairSplitBillPanel({
                             onClick={() => {
                               if (!isChairFullySettled) return;
                               if (orderId && trackingToken) {
+                                const batchIds = Array.from(
+                                  new Set([orderId, ...splitState.orders.map((o) => o.orderId)]),
+                                );
+                                for (const round of splitState.orders) {
+                                  if (round.trackingToken) {
+                                    setActiveOrder({
+                                      orderId: round.orderId,
+                                      orderNumber: round.orderNumber,
+                                      trackingToken: round.trackingToken,
+                                      hotelCode: CHAIR_ROUTE_SENTINEL,
+                                      tableCode: splitState.chairCode || chairCode,
+                                      createdAt: new Date().toISOString(),
+                                    });
+                                  }
+                                }
+                                recordSettledBillBatch(batchIds);
                                 void navigate({
                                   to: "/order/$orderId/receipt",
                                   params: { orderId },

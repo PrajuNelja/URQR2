@@ -33,76 +33,77 @@ export function ChairOccupiedDialog({
       aria-modal="true"
       aria-labelledby="chair-occupied-title"
       data-testid="customer-chair-occupied-dialog"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#2A1D12]/65 p-3.5 sm:p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#2A1D12]/60 p-3.5 sm:p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-[360px] sm:max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[28px] border border-[#E5D3BC] bg-gradient-to-br from-[#FFF8EC] via-[#FFFCF7] to-[#F3E5D2] shadow-[0_18px_50px_rgba(55,35,19,0.28)]">
-        <div className="bg-gradient-to-r from-[#7C2D12] via-[#B45309] to-[#D97706] px-5 pb-5 pt-4 text-white">
-          <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-white/35" />
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-white backdrop-blur-xs">
-              <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Seat Unavailable</span>
-            </span>
-            {cleanChairCode ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-1 font-[var(--urqr-font-mono)] text-[11px] font-bold text-[#78350F]">
-                <MapPin className="h-3 w-3" aria-hidden="true" />
-                <span>Chair {cleanChairCode}</span>
-              </span>
-            ) : null}
+      <div className="w-full max-w-[360px] sm:max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[24px] border border-[#E4D8C3] bg-[#FFFDF9] p-5 shadow-[0_20px_50px_rgba(43,31,23,0.28)]">
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E4D8C3] bg-[#FAF3E6] text-[#87451F]">
+            <ShieldAlert className="h-4.5 w-4.5" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#78695B]">
+              Seat Unavailable
+            </p>
+            <h2
+              id="chair-occupied-title"
+              className="font-[var(--urqr-font-display)] text-[19px] font-bold leading-tight text-[#2B1F17]"
+            >
+              Chair Occupied
+            </h2>
           </div>
-
-          <h2
-            id="chair-occupied-title"
-            className="mt-3 font-[var(--urqr-font-display)] text-[22px] font-bold leading-tight text-white"
-          >
-            Chair Occupied
-          </h2>
         </div>
 
-        <div className="flex flex-col gap-3.5 px-5 py-4 text-left">
-          <div className="flex items-start gap-2.5 rounded-2xl border border-[#F59E0B]/35 bg-[#FEF3C7]/75 p-3.5">
-            <AlertCircle
-              className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]"
-              aria-hidden="true"
-            />
-            <p className="text-[13.5px] font-semibold leading-relaxed text-[#451A03]">
-              {displayMessage}
-            </p>
-          </div>
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+          {cleanChairCode ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E4D8C3] bg-[#FAF3E6] px-3 py-1 font-[var(--urqr-font-mono)] text-[11.5px] font-bold text-[#3B2A1E]">
+              <MapPin className="h-3.5 w-3.5 text-[#87451F]" aria-hidden="true" />
+              <span>Chair {cleanChairCode}</span>
+            </span>
+          ) : null}
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F1C6BC] bg-[#FDF1EF] px-3 py-1 text-[11.5px] font-bold text-[#B91C1C]">
+            <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>In Active Session</span>
+          </span>
+        </div>
 
-          <div className="rounded-2xl border border-[#E7D8C3] bg-white/80 px-3.5 py-3 text-[12px] leading-relaxed text-[var(--urqr-text-muted)]">
-            <p className="font-semibold text-[var(--urqr-text)]">What you can do:</p>
-            <ul className="mt-1.5 list-disc space-y-1 pl-4">
-              <li>Scan the QR code on any empty chair nearby.</li>
-              <li>Ask your waiter to assist or relocate your seat.</li>
-            </ul>
-          </div>
+        <div className="mt-3.5 flex flex-col gap-3 text-left">
+          <p className="text-[13px] font-medium leading-relaxed text-[#5E4F42]">
+            {displayMessage} Scan an empty chair nearby or ask your waiter to assist.
+          </p>
 
           {canJoinSplit && splitAccess ? (
-            <div className="rounded-2xl border border-[#FED7AA] bg-[#FFF7ED] px-3.5 py-3 text-left">
+            <div className="rounded-[16px] border border-[#E7D4BA] bg-[#FDF5E8] p-3.5 text-left">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#9A3412]">
-                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#5C3D26]">
+                  <Users className="h-4 w-4 text-[#87451F]" aria-hidden="true" />
                   <span>Splitting this chair bill?</span>
                 </span>
-                <span className="font-[var(--urqr-font-mono)] text-xs font-bold text-[#7C2D12] tabular-nums">
+                <span className="rounded-full border border-[#F3D9A4] bg-[#FEF6E7] px-2.5 py-0.5 font-[var(--urqr-font-mono)] text-[11.5px] font-extrabold text-[#87451F] tabular-nums">
                   {formatINR(splitAccess.remainingDuePaise)} due
                 </span>
               </div>
-              <p className="mt-1 text-[11.5px] leading-snug text-[#7C2D12]">
+              <p className="mt-1.5 text-[11.5px] leading-snug text-[#7A5B40]">
                 Join your friend&apos;s bill as a pay-only guest to pay your equal share or pick your dishes without editing their order.
               </p>
               <button
                 type="button"
                 data-testid="join-split-pay-btn"
                 onClick={onJoinSplitPay}
-                className="mt-2.5 inline-flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[var(--urqr-primary)] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[var(--urqr-primary-active)]"
+                className="mt-3 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#5C3D26] px-4 py-2.5 text-[13px] font-bold text-white shadow-[0_6px_14px_rgba(92,61,38,0.22)] transition hover:bg-[#49301D]"
               >
-                <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                <Users className="h-4 w-4" aria-hidden="true" />
                 <span>Join &amp; Pay Split Share</span>
               </button>
             </div>
-          ) : null}
+          ) : (
+            <div className="rounded-[14px] border border-[#E4D8C3] bg-[#FAF6EE] px-3.5 py-3 text-[12px] leading-relaxed text-[#78695B]">
+              <p className="font-semibold text-[#2B1F17]">What you can do:</p>
+              <ul className="mt-1 list-disc space-y-1 pl-4">
+                <li>Scan the QR code on any empty chair nearby.</li>
+                <li>Ask your waiter to assist or relocate your seat.</li>
+              </ul>
+            </div>
+          )}
         </div>
       </div>
     </div>
