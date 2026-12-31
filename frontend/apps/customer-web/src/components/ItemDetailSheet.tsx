@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { PublicMenuItem } from "@urqr/types";
 import { Clock, Minus, Plus, Sparkles, X } from "lucide-react";
-import { formatINR } from "../lib/money";
+import { formatHappyHourEndsAt, formatINR } from "../lib/money";
 import { MAX_CART_ITEM_QUANTITY } from "../stores/cartStore";
 import { StitchDishThumb } from "./stitch/StitchDishThumb";
 
@@ -202,12 +202,13 @@ function ItemDetailForm({
     baseRegularPaise * regularUnits +
     comboUpgradePerUnitPaise * quantity +
     addonsTotalPaise;
+  const baseEtaMinutes = item.etaMaxMinutes ?? item.etaMinMinutes ?? null;
   const batchEtaExtraMinutes =
-    quantity > 1 && item.etaMinMinutes != null && item.etaMaxMinutes != null
+    quantity > 1 && baseEtaMinutes != null
       ? Math.max(
           0,
           Math.round(
-            (item.prepTimeMinutes ?? item.etaMinMinutes) *
+            (item.prepTimeMinutes ?? baseEtaMinutes) *
               (Math.min(2, 1 + 0.22 * Math.sqrt(quantity - 1)) - 1),
           ),
         )
@@ -300,155 +301,154 @@ function ItemDetailForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="relative flex flex-col overflow-hidden rounded-[28px] bg-gradient-to-br from-[#FFF8EC] via-[#FFFCF7] to-[#F3E5D2] shadow-[0_18px_50px_rgba(55,35,19,0.28)]"
+      className="relative flex flex-col overflow-hidden rounded-t-[26px] bg-[#FAF6EE] shadow-[0_18px_50px_rgba(55,35,19,0.28)]"
     >
-      <div className="flex justify-center pt-2 pb-0">
+      <div className="flex justify-center pt-2 pb-1">
         <div className="h-1.5 w-12 rounded-full bg-[#D9C5AB]" />
       </div>
 
-      <div className="relative isolate overflow-hidden px-6 pt-1 pb-3">
-        <div
-          className="pointer-events-none absolute right-0 top-0 h-[168px] w-[52%] overflow-hidden rounded-tr-[28px]"
-          style={
-            item.imageUrl?.trim()
-              ? {
-                  WebkitMaskImage:
-                    "linear-gradient(135deg, transparent 10%, rgba(0,0,0,0.45) 45%, rgba(0,0,0,1) 82%)",
-                  maskImage:
-                    "linear-gradient(135deg, transparent 10%, rgba(0,0,0,0.45) 45%, rgba(0,0,0,1) 82%)",
-                }
-              : undefined
-          }
-        >
+      {/* Hero Photo Banner matching Mockup Screen 2 */}
+      <div className="px-4 pb-2.5">
+        <div className="relative h-36 sm:h-40 w-full overflow-hidden rounded-[16px] border border-[#E4D8C3] bg-[#EFE6D6]">
           <StitchDishThumb
             name={item.name}
             imageUrl={item.imageUrl}
             size="md"
-            className="h-full w-full opacity-85"
+            className="h-full w-full object-cover"
           />
-          {item.imageUrl?.trim() ? (
-            <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#FFF8EC] via-[#FFF8EC]/50 to-transparent" />
+          {promo?.promoApplied && promo.promoBadge ? (
+            <span className="absolute left-2.5 top-2.5 inline-flex max-w-[70%] items-center gap-1 truncate rounded-full bg-gradient-to-r from-[#87451F] to-[#6E3616] px-2.5 py-1 text-[11px] font-bold text-white shadow-sm">
+              <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{promo.promoBadge}</span>
+            </span>
           ) : null}
-        </div>
-
-        <button
-          type="button"
-          onClick={onCloseClick}
-          aria-label="Close item details"
-          className="urqr-focus absolute right-2 top-2 z-20 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/80 bg-white/90 text-[#493628] shadow-md backdrop-blur-md"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-
-        <div className="relative z-10 min-h-[112px] w-[78%] pt-3">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border border-[#D9E4C9] bg-[#F3F8E9]/95 px-2.5 py-1 text-[11px] font-bold ${
-                item.veg
-                  ? "text-[#47733B]"
-                  : "border-[#E8C8B9] bg-[#FFF0E9] text-[#A34C32]"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 rounded-full ${
-                  item.veg ? "bg-[#47733B]" : "bg-[#A34C32]"
-                }`}
-              />
-              {item.veg ? "Veg" : "Non-Veg"}
-            </span>
-            <span className="text-[12px] font-medium text-[#514337]">
-              GST {totalRate}%
-            </span>
-            {item.etaMinMinutes != null && item.etaMaxMinutes != null ? (
-              <span
-                data-testid="detail-eta-badge"
-                className="inline-flex items-center gap-1 rounded-full border border-[#E4D6C2] bg-white/85 px-2 py-0.5 text-[11px] font-medium text-[#5C3D26]"
-              >
-                <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span>
-                  ~{item.etaMinMinutes + batchEtaExtraMinutes}–
-                  {item.etaMaxMinutes + batchEtaExtraMinutes}m
-                </span>
-              </span>
-            ) : null}
-          </div>
-
-          <h1
-            id={titleId}
-            className="text-[20px] font-bold leading-[1.2] tracking-tight text-[#261D16]"
+          <button
+            type="button"
+            onClick={onCloseClick}
+            aria-label="Close item details"
+            className="urqr-focus absolute right-2.5 top-2.5 z-20 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#E4D8C3] bg-white/95 text-[#3B2A1E] shadow-sm transition hover:bg-white"
           >
-            {item.name}
-          </h1>
-
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="font-[var(--urqr-font-mono)] text-[18px] font-bold text-[#92501F]">
-              {formatINR(effectiveBasePaise)}
-            </span>
-            {promo?.promoApplied && promo.promoSavingsPaise > 0 ? (
-              <span className="font-[var(--urqr-font-mono)] text-[13px] text-[#8E7B6A] line-through">
-                {formatINR(baseRegularPaise)}
-              </span>
-            ) : null}
-            {promo?.promoApplied && promo.promoBadge ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#87451F] px-2 py-0.5 text-[10.5px] font-bold text-white">
-                <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-                <span>{promo.promoBadge}</span>
-              </span>
-            ) : null}
-          </div>
-          {promo?.promoApplied &&
-          (promo.happyHourEndsAt || promo.maxPromoQtyPerOrder || promo.promoSavingsPaise > 0) ? (
-            <p className="mt-1 text-[11px] font-medium text-[#7A5B40]">
-              Base dish offer only · Add-ons &amp; upgrades charged normally
-              {promo.happyHourEndsAt ? ` · Ends ${promo.happyHourEndsAt}` : ""}
-              {promo.maxPromoQtyPerOrder
-                ? ` · Up to ${promo.maxPromoQtyPerOrder} per order`
-                : ""}
-            </p>
-          ) : null}
-          {!isOrderable ? (
-            <p className="mt-1.5 rounded-lg border border-[#E6B8AF] bg-[#FDF1EF] px-2.5 py-1 text-[11.5px] font-semibold text-[#9B2C2C]">
-              {promo?.unavailableReason ??
-                promo?.scheduleLabel ??
-                "This item is currently unavailable."}
-            </p>
-          ) : null}
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
 
-        {item.description ? (
-          <p className="relative z-10 mt-2 text-[14px] leading-[1.4] text-[#342A22]">
-            {item.description}
+        <div className="mt-3 flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h1
+              id={titleId}
+              className="font-[var(--urqr-font-display)] text-[19px] font-bold leading-[1.2] tracking-tight text-[#2B1F17]"
+            >
+              {item.name}
+            </h1>
+            {item.description ? (
+              <p className="mt-1 text-[12.5px] leading-[1.4] text-[#78695B]">
+                {item.description}
+              </p>
+            ) : null}
+          </div>
+          <span
+            className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${
+              item.veg
+                ? "border-[#C7DEC2] bg-[#EEF6EC] text-[#3F6B3A]"
+                : "border-[#F1C6BC] bg-[#FDF1EF] text-[#B91C1C]"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${
+                item.veg ? "bg-[#3F6B3A]" : "bg-[#B91C1C]"
+              }`}
+            />
+            {item.veg ? "Veg" : "Non-Veg"}
+          </span>
+        </div>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <span className="font-[var(--urqr-font-mono)] text-[17px] font-extrabold text-[#2E7D32] tabular-nums">
+            {formatINR(effectiveBasePaise)}
+          </span>
+          {promo?.promoApplied && promo.promoSavingsPaise > 0 ? (
+            <span className="font-[var(--urqr-font-mono)] text-[13px] text-[#8E7B6A] line-through tabular-nums">
+              {formatINR(baseRegularPaise)}
+            </span>
+          ) : null}
+          {baseEtaMinutes != null ? (
+            <span
+              data-testid="detail-eta-badge"
+              className="inline-flex items-center gap-1 rounded-full border border-[#E4D8C3] bg-[#FFFDF9] px-2.5 py-0.5 text-[11px] font-semibold text-[#5C3D26]"
+            >
+              <Clock className="h-3 w-3 shrink-0 text-[#8B5E3C]" aria-hidden="true" />
+              <span>{baseEtaMinutes + batchEtaExtraMinutes} min</span>
+            </span>
+          ) : null}
+          {(() => {
+            const endsLabel =
+              promo?.promoApplied && promo.happyHourEndsAt
+                ? formatHappyHourEndsAt(promo.happyHourEndsAt)
+                : null;
+            return endsLabel ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#E7D4BA] bg-[#FDF5E8] px-2.5 py-0.5 text-[11px] font-semibold text-[#87451F]">
+                <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{endsLabel}</span>
+              </span>
+            ) : null;
+          })()}
+          <span className="ml-auto text-[11px] font-medium text-[#78695B]">
+            GST {totalRate}%
+          </span>
+        </div>
+
+        {promo?.promoApplied && (promo.maxPromoQtyPerOrder || promo.promoSavingsPaise > 0) ? (
+          <p className="mt-1.5 text-[11px] font-medium text-[#7A5B40]">
+            Base dish offer only · Add-ons &amp; upgrades charged normally
+            {promo.maxPromoQtyPerOrder
+              ? ` · Up to ${promo.maxPromoQtyPerOrder} per order`
+              : ""}
+          </p>
+        ) : null}
+        {!isOrderable ? (
+          <p className="mt-2 rounded-xl border border-[#E6B8AF] bg-[#FDF1EF] px-3 py-1.5 text-[11.5px] font-semibold text-[#9B2C2C]">
+            {promo?.unavailableReason ??
+              promo?.scheduleLabel ??
+              "This item is currently unavailable."}
           </p>
         ) : null}
       </div>
-      <div className="flex max-h-[48dvh] flex-col gap-3.5 overflow-y-auto px-6 py-2.5 pb-4">
+
+      <div className="flex max-h-[46dvh] flex-col gap-3.5 overflow-y-auto px-4 py-2 pb-4">
         {promo?.isCombo && promo.comboComponents.length > 0 ? (
-          <div className="flex flex-col gap-1.5 rounded-xl border border-[#E6D6C1] bg-[#FBF4E9]/90 p-3">
-            <span className="text-[11px] font-bold uppercase tracking-[0.02em] text-[#5C3D26]">
+          <div className="flex flex-col gap-2 rounded-[14px] border border-[#E4D8C3] bg-[#FFFDF9] p-3">
+            <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#5C3D26]">
               Included in this Combo
             </span>
-            <ul className="flex flex-col gap-1 text-[12.5px] text-[#30251D]">
+            <div className="flex flex-wrap gap-1.5">
               {promo.comboComponents.map((comp) => (
-                <li key={comp.menuItemId} className="flex items-center justify-between gap-2">
-                  <span className="truncate font-medium">• {comp.name}</span>
+                <span
+                  key={comp.menuItemId}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold ${
+                    comp.available
+                      ? "border-[#E4D8C3] bg-[#FAF3E6] text-[#3B2A1E]"
+                      : "border-[#F1C6BC] bg-[#FDF1EF] text-[#9B2C2C]"
+                  }`}
+                >
                   <span
-                    className={`shrink-0 text-[10.5px] font-semibold ${
-                      comp.available ? "text-[#47733B]" : "text-[#9B2C2C]"
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      comp.available ? "bg-[#3F6B3A]" : "bg-[#B91C1C]"
                     }`}
-                  >
-                    {comp.available ? "Included" : "Sold Out"}
-                  </span>
-                </li>
+                  />
+                  <span>{comp.name}</span>
+                  {!comp.available ? <span className="text-[10px]">(Sold Out)</span> : null}
+                </span>
               ))}
-            </ul>
+            </div>
           </div>
         ) : null}
 
         {promo?.isCombo && promo.comboChoiceGroups.length > 0
           ? promo.comboChoiceGroups.map((group) => (
-              <fieldset key={group.id} className="flex flex-col gap-2 border-0 p-0">
-                <legend className="mb-1 text-[12px] font-bold uppercase tracking-[0.02em] text-[#30251D]">
+              <fieldset key={group.id} className="flex flex-col gap-1.5 border-0 p-0">
+                <legend className="mb-1 text-[12px] font-bold uppercase tracking-[0.03em] text-[#3B2A1E]">
                   {group.label} {group.required ? "(Required)" : "(Optional)"}
                 </legend>
                 <div className="grid grid-cols-1 gap-1.5">
@@ -457,15 +457,15 @@ function ItemDetailForm({
                     return (
                       <label
                         key={opt.menuItemId}
-                        className={`flex min-h-[42px] items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium transition-all ${
+                        className={`flex min-h-[44px] items-center justify-between gap-2.5 rounded-[12px] border px-3 py-2 text-[13px] font-medium transition-all ${
                           !opt.available
-                            ? "cursor-not-allowed bg-[#F3ECE3] text-[#9A8C80] opacity-65"
+                            ? "cursor-not-allowed border-[#E4D8C3] bg-[#F3ECE3] text-[#9A8C80] opacity-65"
                             : selected
-                              ? "cursor-pointer bg-[#F4DFC4] text-[#80451F] ring-1 ring-[#C58B55]"
-                              : "cursor-pointer bg-[#FBF4E9]/90 text-[#302820] hover:bg-[#F5E8D5]"
+                              ? "cursor-pointer border-[#8B5E3C] bg-[#FDF5E8] text-[#5C3D26] shadow-2xs"
+                              : "cursor-pointer border-[#E4D8C3] bg-[#FFFDF9] text-[#302820] hover:bg-[#FAF3E6]"
                         }`}
                       >
-                        <span className="flex min-w-0 items-center gap-2">
+                        <span className="flex min-w-0 items-center gap-2.5">
                           <input
                             type="radio"
                             name={`combo-group-${group.id}`}
@@ -477,16 +477,16 @@ function ItemDetailForm({
                                 [group.id]: opt.menuItemId,
                               }))
                             }
-                            className="h-4 w-4 shrink-0 accent-[var(--urqr-primary)]"
+                            className="h-4 w-4 shrink-0 accent-[#8B5E3C]"
                           />
                           <span className="truncate font-semibold">{opt.label}</span>
                         </span>
-                        <span className="shrink-0 font-[var(--urqr-font-mono)] text-[11.5px] font-semibold">
+                        <span className="shrink-0 font-[var(--urqr-font-mono)] text-[12px] font-bold">
                           {!opt.available
                             ? "Sold Out"
                             : opt.priceDeltaPaise > 0
                               ? `+${formatINR(opt.priceDeltaPaise)}`
-                              : "Included"}
+                              : "+₹0"}
                         </span>
                       </label>
                     );
@@ -495,12 +495,12 @@ function ItemDetailForm({
               </fieldset>
             ))
           : null}
-        <fieldset className="flex flex-col gap-2 border-0 p-0">
-          <legend className="mb-1 text-[12px] font-bold uppercase tracking-[0.02em] text-[#30251D]">
-            Preferences &amp; Add-ons {quantity > 1 ? `(max ${quantity} per option)` : ""}
+        <fieldset className="flex flex-col gap-1.5 border-0 p-0">
+          <legend className="mb-1 text-[12px] font-bold uppercase tracking-[0.03em] text-[#3B2A1E]">
+            Add-ons {quantity > 1 ? `(max ${quantity} per option)` : ""}
           </legend>
 
-          <div className="grid grid-cols-1 gap-2">
+          <div className="grid grid-cols-1 gap-1.5">
             {availableAddons.map((addon) => {
               const count = Math.min(quantity, Math.max(0, addonCounts[addon.label] ?? 0));
               const checked = count > 0;
@@ -508,10 +508,10 @@ function ItemDetailForm({
               return (
                 <div
                   key={addon.label}
-                  className={`flex min-h-[48px] items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium transition-all ${
+                  className={`flex min-h-[46px] items-center justify-between gap-2.5 rounded-[12px] border px-3 py-2 text-[13px] font-medium transition-all ${
                     checked
-                      ? "bg-[#F4DFC4] text-[#80451F] ring-1 ring-[#C58B55]"
-                      : "bg-[#FBF4E9]/90 text-[#302820] hover:bg-[#F5E8D5]"
+                      ? "border-[#8B5E3C] bg-[#FDF5E8] text-[#5C3D26]"
+                      : "border-[#E4D8C3] bg-[#FFFDF9] text-[#302820] hover:bg-[#FAF3E6]"
                   }`}
                 >
                   <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
@@ -520,11 +520,11 @@ function ItemDetailForm({
                       aria-label={addon.label}
                       checked={checked}
                       onChange={() => toggleAddon(addon.label)}
-                      className="h-4 w-4 shrink-0 accent-[var(--urqr-primary)]"
+                      className="h-4 w-4 shrink-0 accent-[#8B5E3C]"
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{addon.label}</span>
-                      <span className="block font-[var(--urqr-font-mono)] text-[11px] font-semibold text-[#92501F]">
+                      <span className="block font-[var(--urqr-font-mono)] text-[11px] font-semibold text-[#87451F]">
                         {addon.pricePaise > 0 ? `+${formatINR(addon.pricePaise)}` : "Free"}
                       </span>
                     </span>
@@ -533,18 +533,18 @@ function ItemDetailForm({
                   <div
                     role="group"
                     aria-label={`${addon.label} quantity`}
-                    className="inline-flex h-9 sm:h-10 shrink-0 items-center overflow-hidden rounded-xl border-[1.5px] border-[#DFCBB3] bg-white shadow-2xs"
+                    className="inline-flex h-8 shrink-0 items-center overflow-hidden rounded-lg border border-[#E4D8C3] bg-white"
                   >
                     <button
                       type="button"
                       aria-label={`Decrease ${addon.label}`}
                       disabled={count <= 0}
                       onClick={() => stepAddonCount(addon.label, -1)}
-                      className="inline-flex h-full w-9 sm:w-10 items-center justify-center border-r border-[#EFE2CE] text-[#5C3D26] hover:bg-[#FAF3E6] disabled:opacity-35 cursor-pointer transition"
+                      className="inline-flex h-full w-8 items-center justify-center border-r border-[#EFE2CE] text-[#5C3D26] hover:bg-[#FAF3E6] disabled:opacity-35 cursor-pointer transition"
                     >
-                      <Minus className="h-[18px] w-[18px]" strokeWidth={2.6} aria-hidden="true" />
+                      <Minus className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
                     </button>
-                    <span className="min-w-[28px] sm:min-w-[32px] px-1 sm:px-1.5 text-center font-[var(--urqr-font-mono)] text-sm font-extrabold tabular-nums text-[#261D16]">
+                    <span className="min-w-[26px] px-1 text-center font-[var(--urqr-font-mono)] text-[12.5px] font-bold tabular-nums text-[#261D16]">
                       {count}
                     </span>
                     <button
@@ -552,9 +552,9 @@ function ItemDetailForm({
                       aria-label={`Increase ${addon.label}`}
                       disabled={count >= quantity}
                       onClick={() => stepAddonCount(addon.label, 1)}
-                      className="inline-flex h-full w-9 sm:w-10 items-center justify-center bg-[#87451F] hover:bg-[#6E3616] text-white disabled:opacity-35 cursor-pointer transition"
+                      className="inline-flex h-full w-8 items-center justify-center bg-[#5C3D26] hover:bg-[#49301D] text-white disabled:opacity-35 cursor-pointer transition"
                     >
-                      <Plus className="h-[18px] w-[18px]" strokeWidth={2.6} aria-hidden="true" />
+                      <Plus className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -563,10 +563,10 @@ function ItemDetailForm({
           </div>
         </fieldset>
 
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           <label
             htmlFor={notesId}
-            className="text-[12px] font-bold uppercase tracking-[0.02em] text-[#30251D]"
+            className="text-[12px] font-bold uppercase tracking-[0.03em] text-[#3B2A1E]"
           >
             Cooking Instructions (Optional)
           </label>
@@ -577,30 +577,30 @@ function ItemDetailForm({
             maxLength={240}
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
-            placeholder="Allergies, spice preference, or serving note"
-            className="urqr-input min-h-[54px] resize-y rounded-xl border-[#DED3C6] bg-white/75 text-sm placeholder:text-[#A99D91]"
+            placeholder="e.g., Less spicy, no onions..."
+            className="urqr-input min-h-[50px] resize-y rounded-[12px] border-[#E4D8C3] bg-[#FFFDF9] text-sm placeholder:text-[#A99D91]"
           />
         </div>
       </div>
 
-      <div className="sticky bottom-0 flex items-center justify-between gap-2.5 sm:gap-3 border-t border-[#E7D6C1] bg-gradient-to-r from-[#FFF8EC] to-[#F5E7D5] px-4 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] shadow-[0_-5px_18px_rgba(92,57,25,0.06)]">
+      <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-[#E4D8C3] bg-[#FFFDF9]/95 px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
         <div
           role="group"
           aria-label="Select item quantity"
-          className="inline-flex h-[44px] sm:h-[46px] shrink-0 items-center overflow-hidden rounded-2xl border-[1.5px] border-[#DFCBB3] bg-white shadow-2xs"
+          className="inline-flex h-[44px] shrink-0 items-center overflow-hidden rounded-full border border-[#E4D8C3] bg-[#FAF3E6]"
         >
           <button
             type="button"
             aria-label="Decrease sheet quantity"
             disabled={quantity <= 1}
             onClick={() => updateItemQuantity(quantity - 1)}
-            className="urqr-focus inline-flex h-full w-10 sm:w-11 items-center justify-center border-r border-[#EFE2CE] text-[#5C3D26] hover:bg-[#FAF3E6] disabled:opacity-35 cursor-pointer transition"
+            className="urqr-focus inline-flex h-full w-10 items-center justify-center text-[#5C3D26] hover:bg-[#EFE4D2] disabled:opacity-35 cursor-pointer transition"
           >
-            <Minus className="h-[19px] w-[19px]" strokeWidth={2.6} aria-hidden="true" />
+            <Minus className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
           </button>
           <span
             data-testid="sheet-quantity-value"
-            className="min-w-[30px] sm:min-w-[36px] px-1.5 sm:px-2 text-center font-[var(--urqr-font-mono)] text-[15px] font-extrabold tabular-nums text-[#261D16]"
+            className="min-w-[28px] px-1 text-center font-[var(--urqr-font-mono)] text-[14.5px] font-extrabold tabular-nums text-[#261D16]"
           >
             {quantity}
           </span>
@@ -609,16 +609,16 @@ function ItemDetailForm({
             aria-label="Increase sheet quantity"
             disabled={quantity >= MAX_CART_ITEM_QUANTITY}
             onClick={() => updateItemQuantity(quantity + 1)}
-            className="urqr-focus inline-flex h-full w-10 sm:w-11 items-center justify-center bg-[#87451F] hover:bg-[#6E3616] text-white disabled:opacity-35 cursor-pointer transition"
+            className="urqr-focus inline-flex h-full w-10 items-center justify-center text-[#5C3D26] hover:bg-[#EFE4D2] disabled:opacity-35 cursor-pointer transition"
           >
-            <Plus className="h-[19px] w-[19px]" strokeWidth={2.6} aria-hidden="true" />
+            <Plus className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
           </button>
         </div>
 
         <button
           type="submit"
           disabled={!isOrderable}
-          className="urqr-focus h-[44px] sm:h-[46px] min-h-[44px] sm:min-h-[46px] min-w-0 flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#A45E2B] to-[#87451F] px-3 sm:px-4 py-2.5 text-[13px] sm:text-sm font-bold text-white shadow-[0_5px_12px_rgba(132,69,31,0.22)] transition hover:brightness-105 disabled:bg-[var(--urqr-disabled-bg)] disabled:text-[var(--urqr-disabled-text)] cursor-pointer"
+          className="urqr-focus h-[44px] min-h-[44px] min-w-0 flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#5C3D26] hover:bg-[#49301D] px-4 py-2.5 text-[13.5px] font-bold text-white shadow-[0_6px_14px_rgba(92,61,38,0.25)] transition active:scale-[0.98] disabled:bg-[var(--urqr-disabled-bg)] disabled:text-[var(--urqr-disabled-text)] cursor-pointer"
         >
           {isOrderable ? (
             <>

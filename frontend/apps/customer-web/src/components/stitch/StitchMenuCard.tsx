@@ -1,6 +1,6 @@
 import { Ban, Clock, Plus, Sparkles } from "lucide-react";
 import { type PublicMenuItem } from "@urqr/types";
-import { formatINR } from "../../lib/money";
+import { formatHappyHourEndsAt, formatINR } from "../../lib/money";
 import { StitchDishThumb } from "./StitchDishThumb";
 import { StitchQuantityStepper } from "./StitchQuantityStepper";
 
@@ -45,12 +45,12 @@ export function StitchMenuCard({
   return (
     <li
       data-testid={`menu-item-${item.id}`}
-      className={`flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-[12px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-2 min-[400px]:p-2.5 ${
+      className={`flex min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-[14px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-2 min-[400px]:p-2.5 shadow-[0_2px_8px_rgba(59,42,30,0.04)] transition-all duration-200 hover:border-[#C9B89C] hover:shadow-[0_4px_14px_rgba(59,42,30,0.08)] ${
         !isOrderable ? "opacity-75" : ""
       }`}
     >
       <div className="flex w-full flex-col gap-2 text-left">
-        <div className="relative h-24 w-full overflow-hidden rounded-[10px] border border-[var(--urqr-border)]/60">
+        <div className="relative h-24 w-full overflow-hidden rounded-[10px] border border-[var(--urqr-border)]/70 bg-[var(--urqr-surface-alt)]">
           <StitchDishThumb
             name={item.name}
             imageUrl={item.imageUrl}
@@ -59,16 +59,29 @@ export function StitchMenuCard({
           {promo?.promoApplied && promo.promoBadge ? (
             <span
               data-testid={`menu-promo-${item.id}`}
-              className="absolute left-1.5 top-1.5 inline-flex max-w-[calc(100%-12px)] items-center gap-1 truncate rounded-full bg-[#87451F]/92 px-2 py-0.5 text-[9.5px] font-bold leading-tight text-white shadow-xs"
+              className="absolute left-1.5 top-1.5 inline-flex max-w-[calc(100%-34px)] items-center gap-1 truncate rounded-full bg-gradient-to-r from-[#87451F] to-[#6E3616] px-2 py-0.5 text-[9.5px] font-bold leading-tight text-white shadow-xs"
             >
               <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
               <span className="truncate">{promo.promoBadge}</span>
             </span>
           ) : null}
+          <span
+            aria-hidden="true"
+            title={item.veg ? "Veg" : "Non-Veg"}
+            className={`absolute right-1.5 top-1.5 inline-flex h-4 w-4 items-center justify-center rounded-[4px] border bg-white/95 shadow-2xs ${
+              item.veg ? "border-[#3F6B3A]" : "border-[#B91C1C]"
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                item.veg ? "bg-[#3F6B3A]" : "bg-[#B91C1C]"
+              }`}
+            />
+          </span>
         </div>
 
         <div className="flex flex-col gap-1 min-w-0">
-          <h2 className="line-clamp-2 font-[var(--urqr-font-display)] text-[13px] font-semibold leading-[17px] text-[var(--urqr-text)]">
+          <h2 className="line-clamp-2 font-[var(--urqr-font-display)] text-[13.5px] font-bold leading-[17px] text-[var(--urqr-text)]">
             {item.name}
           </h2>
           {item.description ? (
@@ -76,47 +89,65 @@ export function StitchMenuCard({
               {item.description}
             </p>
           ) : null}
-          {promo?.scheduleStatus && promo.scheduleStatus !== "ACTIVE" ? (
-            <span
-              data-testid={`menu-schedule-${item.id}`}
-              className="mt-0.5 inline-flex w-fit max-w-full items-center truncate rounded-full border border-[#E7D4BA] bg-[#FDF5E8] px-1.5 py-0.5 text-[10px] font-semibold text-[#87451F]"
-            >
-              <span className="truncate">
-                {promo.scheduleLabel ?? promo.unavailableReason ?? disabledLabel}
-              </span>
-            </span>
-          ) : !promo?.promoApplied && promo?.scheduleLabel ? (
-            <span
-              data-testid={`menu-upcoming-hh-${item.id}`}
-              className="mt-0.5 inline-flex w-fit max-w-full items-center truncate rounded-full border border-[#E7D4BA] bg-[#FDF5E8] px-1.5 py-0.5 text-[10px] font-medium text-[#87451F]"
-            >
-              <span className="truncate">{promo.scheduleLabel}</span>
-            </span>
-          ) : promo?.unavailableReason && !promo.orderable ? (
-            <span
-              data-testid={`menu-unavailable-reason-${item.id}`}
-              className="mt-0.5 inline-flex w-fit max-w-full items-center truncate rounded-full border border-[var(--urqr-error-border)] bg-[var(--urqr-error-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--urqr-error)]"
-            >
-              <span className="truncate">{promo.unavailableReason}</span>
-            </span>
-          ) : null}
-          {item.etaMinMinutes != null && item.etaMaxMinutes != null ? (
-            <span
-              data-testid={`menu-eta-${item.id}`}
-              className="mt-0.5 inline-flex w-fit max-w-full items-center gap-1 whitespace-nowrap rounded-full bg-[var(--urqr-surface-alt)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--urqr-text-muted)]"
-            >
-              <Clock className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-              <span>~{item.etaMinMinutes}–{item.etaMaxMinutes}m</span>
-            </span>
+          {(promo?.scheduleStatus && promo.scheduleStatus !== "ACTIVE") ||
+          (!promo?.promoApplied && promo?.scheduleLabel) ||
+          (promo?.promoApplied && promo?.promoSource === "HAPPY_HOUR" && promo?.happyHourEndsAt) ||
+          (promo?.unavailableReason && !promo.orderable) ||
+          (item.etaMaxMinutes ?? item.etaMinMinutes) != null ? (
+            <div className="mt-0.5 flex flex-wrap items-center gap-1 min-w-0">
+              {promo?.scheduleStatus && promo.scheduleStatus !== "ACTIVE" ? (
+                <span
+                  data-testid={`menu-schedule-${item.id}`}
+                  className="inline-flex max-w-full items-center truncate rounded-full border border-[#E7D4BA] bg-[#FDF5E8] px-1.5 py-0.5 text-[10px] font-semibold text-[#87451F]"
+                >
+                  <span className="truncate">
+                    {promo.scheduleLabel ?? promo.unavailableReason ?? disabledLabel}
+                  </span>
+                </span>
+              ) : !promo?.promoApplied && promo?.scheduleLabel ? (
+                <span
+                  data-testid={`menu-upcoming-hh-${item.id}`}
+                  className="inline-flex max-w-full items-center truncate rounded-full border border-[#E7D4BA] bg-[#FDF5E8] px-1.5 py-0.5 text-[10px] font-medium text-[#87451F]"
+                >
+                  <span className="truncate">{promo.scheduleLabel}</span>
+                </span>
+              ) : promo?.promoApplied && promo?.promoSource === "HAPPY_HOUR" && promo?.happyHourEndsAt ? (
+                <span
+                  data-testid={`menu-hh-countdown-${item.id}`}
+                  className="inline-flex max-w-full items-center gap-0.5 truncate rounded-full border border-[#E7D4BA] bg-[#FDF5E8] px-1.5 py-0.5 text-[10px] font-semibold text-[#87451F]"
+                >
+                  <Clock className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {formatHappyHourEndsAt(promo.happyHourEndsAt) ?? ""}
+                  </span>
+                </span>
+              ) : promo?.unavailableReason && !promo.orderable ? (
+                <span
+                  data-testid={`menu-unavailable-reason-${item.id}`}
+                  className="inline-flex max-w-full items-center truncate rounded-full border border-[var(--urqr-error-border)] bg-[var(--urqr-error-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--urqr-error)]"
+                >
+                  <span className="truncate">{promo.unavailableReason}</span>
+                </span>
+              ) : null}
+              {(item.etaMaxMinutes ?? item.etaMinMinutes) != null ? (
+                <span
+                  data-testid={`menu-eta-${item.id}`}
+                  className="inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--urqr-text-secondary)]"
+                >
+                  <Clock className="h-2.5 w-2.5 shrink-0 text-[#8B5E3C]" aria-hidden="true" />
+                  <span>{item.etaMaxMinutes ?? item.etaMinMinutes} min</span>
+                </span>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </div>
 
       <div className="flex min-w-0 flex-nowrap items-center justify-between gap-1 border-t border-[var(--urqr-border)] pt-2">
-        <span className="inline-flex min-w-0 shrink items-center gap-1 whitespace-nowrap rounded-[6px] border border-[var(--urqr-success-border)]/70 bg-[var(--urqr-success-bg)]/55 px-1 py-0.5 font-[var(--urqr-font-mono)] text-[10.5px] font-bold leading-[14px] tabular-nums text-[var(--urqr-primary-active)] min-[400px]:px-1.5 min-[400px]:text-[11.5px] sm:text-[12px]">
+        <span className="inline-flex min-w-0 shrink items-center gap-1 whitespace-nowrap font-[var(--urqr-font-mono)] text-[11.5px] font-bold leading-[14px] tabular-nums text-[#2E7D32] min-[400px]:text-[12.5px]">
           <span>{formatINR(effectivePricePaise)}</span>
           {showStrikePrice ? (
-            <span className="text-[9.5px] font-normal line-through opacity-65">
+            <span className="text-[10px] font-normal text-[var(--urqr-text-muted)] line-through">
               {formatINR(promo!.basePricePaise)}
             </span>
           ) : null}
@@ -127,7 +158,7 @@ export function StitchMenuCard({
             type="button"
             disabled
             aria-label={`${item.name} is ${disabledLabel.toLowerCase()}`}
-            className="ml-auto inline-flex max-w-full shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--urqr-disabled-bg)] px-2 py-1 text-[10px] font-semibold text-[var(--urqr-disabled-text)]"
+            className="ml-auto inline-flex max-w-full shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--urqr-disabled-bg)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--urqr-disabled-text)]"
           >
             <Ban className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span>{disabledLabel}</span>
@@ -151,7 +182,7 @@ export function StitchMenuCard({
             type="button"
             aria-label={`Add ${item.name}`}
             onClick={() => onOpenDetail(item)}
-            className="urqr-focus ml-auto inline-flex min-h-[28px] shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-full bg-[var(--urqr-primary)] px-2.5 py-0.5 text-[11px] font-bold leading-[14px] text-[var(--urqr-on-primary)] transition-colors hover:bg-[var(--urqr-primary-active)] min-[400px]:min-h-[32px] min-[400px]:gap-1 min-[400px]:px-3 min-[400px]:py-1 min-[400px]:text-[11.5px] sm:min-h-[34px] sm:px-3.5 sm:py-1.5 sm:text-[12px]"
+            className="urqr-focus ml-auto inline-flex min-h-[28px] shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-full bg-[#5C3D26] px-2.5 py-0.5 text-[11px] font-bold leading-[14px] text-white transition-all duration-150 hover:bg-[#49301D] active:scale-[0.97] min-[400px]:min-h-[32px] min-[400px]:gap-1 min-[400px]:px-3 min-[400px]:py-1 min-[400px]:text-[11.5px] sm:min-h-[34px] sm:px-3.5 sm:py-1.5 sm:text-[12px]"
           >
             <Plus className="h-3 w-3 shrink-0 min-[400px]:h-3.5 min-[400px]:w-3.5" strokeWidth={2.5} aria-hidden="true" />
             <span>Add</span>
