@@ -15,7 +15,7 @@ import {
   type PlatformHotel,
 } from "@urqr/types";
 import { apiClient } from "./apiClient";
-import type { QrBatchSticker } from "./qrSvg";
+import { triggerFileDownload, type QrBatchSticker } from "./qrSvg";
 import { ADMIN_COPY } from "./adminCopy";
 import { useAdminAuthStore } from "../stores/adminAuthStore";
 
@@ -299,6 +299,298 @@ export async function listPropertyAdminHotels(): Promise<
 export async function listPropertyAdminRoles(): Promise<RoleItem[]> {
   const res = await apiClient.get<unknown>("/property-admin/roles");
   return z.array(RoleItemSchema).parse(res.data);
+}
+
+export const SaasPlanSchema = z.object({
+  planCode: z.string(),
+  displayName: z.string(),
+  description: z.string(),
+  monthlyPricePaise: z.number().nullable(),
+  annualPricePaise: z.number().nullable(),
+  maxHotels: z.number().int().nullable(),
+  maxActiveChairsPerHotel: z.number().int().nullable(),
+  maxManagersPerHotel: z.number().int().nullable().optional().default(null),
+  maxStaffPerHotel: z.number().int().nullable().optional().default(null),
+  trialDays: z.number().int(),
+  enabledModules: z.array(z.string()),
+  razorpayMonthlyPlanId: z.string().nullable(),
+  razorpayAnnualPlanId: z.string().nullable(),
+  published: z.boolean(),
+  razorpayConfigured: z.boolean(),
+  manualPlanActivationEnabled: z.boolean(),
+});
+export type SaasPlan = z.infer<typeof SaasPlanSchema>;
+
+export const ChainAnalyticsTenderSchema = z.object({
+  method: z.string(),
+  amount: z.number(),
+  orderCount: z.number().int().nonnegative(),
+});
+export const ChainAnalyticsTopItemSchema = z.object({
+  key: z.string(),
+  itemName: z.string(),
+  quantity: z.number().int().nonnegative(),
+  salesExTax: z.number(),
+  taxTotal: z.number(),
+});
+export const ChainAnalyticsOutletSchema = z.object({
+  hotelId: z.string(),
+  hotelName: z.string(),
+  currencyCode: z.string().length(3),
+  timezone: z.string(),
+  paidOrderCount: z.number().int().nonnegative(),
+  cancelledOrderCount: z.number().int().nonnegative(),
+  grossSales: z.number(),
+  netSales: z.number(),
+  netSalesExTax: z.number().optional(),
+  refundedAmount: z.number(),
+  taxTotal: z.number(),
+  discountTotal: z.number(),
+  chairTurns: z.number().int().nonnegative(),
+  averageChairTurnSeconds: z.number().nonnegative(),
+  expectedCash: z.number().optional().default(0),
+  countedCash: z.number().nullable().optional(),
+  cashVariance: z.number().nullable().optional(),
+  hasCashCount: z.boolean().optional().default(false),
+  tenders: z.array(ChainAnalyticsTenderSchema),
+  topItems: z.array(ChainAnalyticsTopItemSchema),
+});
+export const ChainAnalyticsReportSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  generatedAt: z.string(),
+  outlets: z.array(ChainAnalyticsOutletSchema),
+  pendingRollupDays: z.number().int().nonnegative().optional().default(0),
+  chainTopItems: z.array(z.object({
+    key: z.string(),
+    itemName: z.string(),
+    currencyCode: z.string().length(3),
+    quantity: z.number().int().nonnegative(),
+    salesExTax: z.number(),
+    taxTotal: z.number(),
+    outletCount: z.number().int().nonnegative(),
+  })).default([]),
+});
+export type ChainAnalyticsReport = z.infer<typeof ChainAnalyticsReportSchema>;
+
+export async function fetchPropertyGroupChainAnalytics(
+  from: string,
+  to: string,
+): Promise<ChainAnalyticsReport> {
+  const res = await apiClient.get<unknown>("/property-admin/analytics/chain", {
+    params: { from, to },
+  });
+  return ChainAnalyticsReportSchema.parse(res.data);
+}
+
+export async function downloadPropertyGroupChainAnalyticsCsv(
+  from: string,
+  to: string,
+): Promise<void> {
+  const res = await apiClient.get<string>("/property-admin/analytics/chain/export", {
+    params: { from, to },
+    responseType: "text",
+  });
+  triggerFileDownload(`chain-analytics-${from}-to-${to}.csv`, res.data, "text/csv;charset=utf-8");
+}
+
+export async function recordPropertyGroupCashClose(input: {
+  hotelId: string;
+  businessDate: string;
+  countedCash: number;
+}): Promise<void> {
+  await apiClient.put<void>("/property-admin/analytics/chain/cash-close", input);
+}
+
+export const SaasBillingProfileSchema = z.object({
+  legalName: z.string(),
+  billingEmail: z.string(),
+  phoneE164: z.string(),
+  gstin: z.string().nullable(),
+  addressLine: z.string().nullable(),
+  stateCode: z.string().nullable(),
+  postalCode: z.string().nullable(),
+  providerCustomerId: z.string().nullable(),
+});
+export type SaasBillingProfile = z.infer<typeof SaasBillingProfileSchema>;
+
+export const SaasSubscriptionSchema = z.object({
+  hotelGroupId: z.string(),
+  planCode: z.string(),
+  planName: z.string(),
+  billingInterval: z.string(),
+  status: z.string(),
+  baseAmountPaise: z.number(),
+  providerSubscriptionId: z.string().nullable(),
+  currentPeriodStart: z.string().nullable(),
+  currentPeriodEnd: z.string().nullable(),
+  trialEndsAt: z.string().nullable(),
+  graceEndsAt: z.string().nullable(),
+  cancelAtPeriodEnd: z.boolean(),
+  pendingPlanCode: z.string().nullable(),
+  pendingInterval: z.string().nullable(),
+  checkoutUrl: z.string().nullable(),
+  version: z.number().int(),
+  maxHotels: z.number().int().nullable(),
+  maxActiveChairsPerHotel: z.number().int().nullable(),
+  maxManagersPerHotel: z.number().int().nullable().optional().default(null),
+  maxStaffPerHotel: z.number().int().nullable().optional().default(null),
+});
+export type SaasSubscription = z.infer<typeof SaasSubscriptionSchema>;
+
+export const SaasHotelQuotaSchema = z.object({
+  hotelId: z.string(),
+  hotelName: z.string(),
+  hotelStatus: z.string(),
+  activeChairs: z.number().int().nonnegative(),
+  chairAllowance: z.number().int().nullable(),
+  softLockedChairs: z.number().int().nonnegative(),
+  quotaMultiplier: z.number(),
+  activeManagers: z.number().int().nonnegative().optional().default(0),
+  managerAllowance: z.number().int().nullable().optional().default(null),
+  activeStaff: z.number().int().nonnegative().optional().default(0),
+  staffAllowance: z.number().int().nullable().optional().default(null),
+});
+export const SaasInvoiceSchema = z.object({
+  id: z.string(),
+  invoiceNumber: z.string(),
+  providerInvoiceId: z.string().nullable(),
+  billingInterval: z.string(),
+  periodStart: z.string().nullable(),
+  periodEnd: z.string().nullable(),
+  taxableAmountPaise: z.number(),
+  gstRateBasisPoints: z.number().int(),
+  gstAmountPaise: z.number(),
+  totalAmountPaise: z.number(),
+  sacCode: z.string(),
+  buyerGstin: z.string().nullable(),
+  createdAt: z.string(),
+});
+export const SaasDunningNoticeSchema = z.object({
+  id: z.string(),
+  stage: z.string(),
+  dueAt: z.string(),
+  displayedAt: z.string().nullable(),
+  deliveryStatus: z.string(),
+});
+export const SaasBillingOverviewSchema = z.object({
+  hotelGroupId: z.string(),
+  groupName: z.string(),
+  billingProfile: SaasBillingProfileSchema.nullable(),
+  subscription: SaasSubscriptionSchema.nullable(),
+  hotelQuotas: z.array(SaasHotelQuotaSchema),
+  invoices: z.array(SaasInvoiceSchema),
+  dueNotices: z.array(SaasDunningNoticeSchema),
+  totalActiveChairs: z.number().int().nonnegative(),
+  gstRateBasisPoints: z.number().int(),
+  sacCode: z.string(),
+});
+export type SaasBillingOverview = z.infer<typeof SaasBillingOverviewSchema>;
+
+export async function fetchPropertySaasBilling(): Promise<SaasBillingOverview> {
+  const res = await apiClient.get<unknown>("/property-admin/billing");
+  return SaasBillingOverviewSchema.parse(res.data);
+}
+
+export async function listPropertySaasPlans(): Promise<SaasPlan[]> {
+  const res = await apiClient.get<unknown>("/property-admin/billing/plans");
+  return z.array(SaasPlanSchema).parse(res.data);
+}
+
+export async function savePropertySaasBillingProfile(payload: {
+  legalName: string;
+  billingEmail: string;
+  phoneE164: string;
+  gstin: string | null;
+  addressLine: string | null;
+  stateCode: string | null;
+  postalCode: string | null;
+}): Promise<SaasBillingProfile> {
+  const res = await apiClient.put<unknown>("/property-admin/billing/profile", payload);
+  return SaasBillingProfileSchema.parse(res.data);
+}
+
+export async function startPropertySaasCheckout(payload: {
+  password: string;
+  planCode: string;
+  billingInterval: "MONTHLY" | "ANNUAL";
+  startTrial: boolean;
+}): Promise<{ checkoutUrl: string; status: string; planCode: string; billingInterval: string; trialEndsAt: string | null }> {
+  const res = await apiClient.post<unknown>("/property-admin/billing/checkout", payload);
+  return z.object({
+    checkoutUrl: z.string().url(), status: z.string(), planCode: z.string(),
+    billingInterval: z.string(), trialEndsAt: z.string().nullable(),
+  }).parse(res.data);
+}
+
+export async function activatePropertySaasPlanForTesting(payload: {
+  password: string;
+  planCode: string;
+  billingInterval: "MONTHLY" | "ANNUAL";
+}): Promise<{ planCode: string; planName: string; billingInterval: string; status: string; paymentRequired: boolean }> {
+  const res = await apiClient.post<unknown>("/property-admin/billing/activate-for-testing", payload);
+  return z.object({
+    planCode: z.string(), planName: z.string(), billingInterval: z.string(),
+    status: z.string(), paymentRequired: z.boolean(),
+  }).parse(res.data);
+}
+
+export async function changePropertySaasPlan(payload: {
+  password: string;
+  planCode: string;
+  billingInterval: "MONTHLY" | "ANNUAL";
+  atCycleEnd: boolean;
+}): Promise<{ planCode: string; billingInterval: string; atCycleEnd: boolean; downgrade: boolean; estimatedProratedTotalPaise: number; message: string }> {
+  const res = await apiClient.post<unknown>("/property-admin/billing/change-plan", payload);
+  return z.object({
+    planCode: z.string(), billingInterval: z.string(), atCycleEnd: z.boolean(),
+    downgrade: z.boolean(), estimatedProratedTotalPaise: z.number(), message: z.string(),
+  }).parse(res.data);
+}
+
+export async function cancelPropertySaasPlan(payload: {
+  password: string;
+  atPeriodEnd: boolean;
+}): Promise<void> {
+  await apiClient.post("/property-admin/billing/cancel", payload);
+}
+
+export async function dismissPropertyBillingNotice(noticeId: string): Promise<void> {
+  await apiClient.post(`/property-admin/billing/notices/${encodeURIComponent(noticeId)}/read`);
+}
+
+export async function listPlatformSaasPlans(): Promise<SaasPlan[]> {
+  const res = await apiClient.get<unknown>("/platform/saas-plans");
+  return z.array(SaasPlanSchema).parse(res.data);
+}
+
+export async function configurePlatformSaasPlan(
+  planCode: string,
+  payload: Omit<SaasPlan, "planCode" | "razorpayMonthlyPlanId" | "razorpayAnnualPlanId" | "razorpayConfigured" | "manualPlanActivationEnabled">,
+): Promise<SaasPlan> {
+  const res = await apiClient.put<unknown>(`/platform/saas-plans/${encodeURIComponent(planCode)}`, payload);
+  return SaasPlanSchema.parse(res.data);
+}
+
+export async function setPlatformHotelChairMultiplier(
+  hotelId: string,
+  chairQuotaMultiplier: number,
+): Promise<void> {
+  await apiClient.put(`/platform/saas-plans/hotels/${encodeURIComponent(hotelId)}/chair-quota`, {
+    chairQuotaMultiplier,
+  });
+}
+
+export async function getPlatformHotelChairMultiplier(
+  hotelId: string,
+): Promise<{ hotelId: string; chairQuotaMultiplier: number }> {
+  const res = await apiClient.get<unknown>(
+    `/platform/saas-plans/hotels/${encodeURIComponent(hotelId)}/chair-quota`,
+  );
+  return z.object({
+    hotelId: z.string(),
+    chairQuotaMultiplier: z.number().min(0.25).max(10),
+  }).parse(res.data);
 }
 
 export interface LogoutPropertyAdminOptions {
