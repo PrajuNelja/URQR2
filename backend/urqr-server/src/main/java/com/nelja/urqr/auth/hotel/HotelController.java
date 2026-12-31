@@ -129,10 +129,42 @@ public class HotelController {
     public HotelSettings updateSettings(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
             @Valid @RequestBody HotelSettingsPatch request) {
         requireCurrentHotel(id, jwt);
+        if (!isPlatformAdmin(jwt)) {
+            HotelSettings current = hotels.getSettings(id);
+            if (request.liveEtaEnabled() != null && !request.liveEtaEnabled().equals(current.liveEtaEnabled())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "Only Platform Admin can change Live Guest ETA permission");
+            }
+            if (request.etaTimingMode() != null) {
+                String requestedMode;
+                try {
+                    requestedMode = com.nelja.urqr.common.access.LiveOrderEtaService
+                            .normalizeTimingMode(request.etaTimingMode());
+                } catch (IllegalArgumentException ex) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+                }
+                if (!requestedMode.equals(current.etaTimingMode())) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                            "Only Platform Admin can switch Station-Wise vs Item-Wise ETA mode");
+                }
+            }
+        }
         HotelSettings settings = hotels.updateSettings(id, request);
         audit.record(id, tenant.userId(jwt), "HOTEL_SETTINGS_CHANGED", "Hotel", id, null,
                 "tax, receipt, and checkout settings updated");
         return settings;
+    }
+
+    private static boolean isPlatformAdmin(Jwt jwt) {
+        if (jwt == null) return false;
+        if ("PLATFORM_ADMIN".equals(jwt.getClaimAsString("principal_type"))) {
+            return true;
+        }
+        Object roles = jwt.getClaims().get("roles");
+        if (roles instanceof java.util.Collection<?> collection) {
+            return collection.stream().anyMatch(r -> "PLATFORM_ADMIN".equals(String.valueOf(r)));
+        }
+        return false;
     }
 
     public record PromoConfigUpdateRequest(

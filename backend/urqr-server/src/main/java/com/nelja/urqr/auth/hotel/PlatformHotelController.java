@@ -67,6 +67,10 @@ public class PlatformHotelController {
     private final BusinessIdGenerator businessIds;
     private final JdbcTemplate jdbc;
     private final HotelEntitlementService entitlements;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.nelja.urqr.common.access.LiveOrderEtaService liveOrderEta;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher events;
 
     @org.springframework.beans.factory.annotation.Autowired
     public PlatformHotelController(HotelRepository hotels, RoleRepository roles, StaffUserRepository users,
@@ -196,8 +200,19 @@ public class PlatformHotelController {
 
         List<HotelSummary> content = records.stream().map(hotel -> {
             Counts hotelCounts = counts.getOrDefault(hotel.getId(), new Counts(0, 0));
+            Map<String, Object> details = hotel.getReceiptDetails();
+            boolean liveEtaEnabled = !(details.get("liveEtaEnabled") instanceof Boolean b) || b;
+            String etaTimingMode = "STATION_WISE";
+            if (details.get("etaTimingMode") instanceof String rawMode && !rawMode.isBlank()) {
+                try {
+                    etaTimingMode = com.nelja.urqr.common.access.LiveOrderEtaService.normalizeTimingMode(rawMode);
+                } catch (IllegalArgumentException ignored) {
+                    etaTimingMode = "STATION_WISE";
+                }
+            }
             return new HotelSummary(hotel.getId(), hotel.getName(), hotel.getCurrencyCode(), hotel.getTimezone(),
-                    hotel.getStatus(), hotel.getCreatedAt(), hotelCounts.activeChairs(), hotelCounts.todayOrders());
+                    hotel.getStatus(), hotel.getCreatedAt(), hotelCounts.activeChairs(), hotelCounts.todayOrders(),
+                    liveEtaEnabled, etaTimingMode);
         }).toList();
         return new PageImpl<>(content, pageable, result.getTotalElements());
     }
@@ -321,6 +336,52 @@ public class PlatformHotelController {
         return new HotelPackageState(hotelId, updated.packageCode(), updated.packageName(),
                 updated.packagePriceInr(), updated.moduleNames());
     }
+
+    @org.springframework.web.bind.annotation.PutMapping("/{hotelId}/eta-config")
+    @Transactional
+    @Operation(summary = "Platform Admin: set Live Guest ETA permission and Station-Wise vs Item-Wise timing mode")
+    public HotelEtaPermissionState updateEtaConfig(
+            @PathVariable String hotelId,
+            @Valid @RequestBody EtaConfigUpdateRequest request) {
+        rlsContext.allowPlatformAdministration();
+        Hotel hotel = hotels.findById(hotelId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Hotel not found"));
+        Map<String, Object> updated = new LinkedHashMap<>(hotel.getReceiptDetails());
+        boolean currentLiveEta = !(updated.get("liveEtaEnabled") instanceof Boolean b) || b;
+        boolean nextLiveEta = request.liveEtaEnabled() != null ? request.liveEtaEnabled() : currentLiveEta;
+        String currentMode = "STATION_WISE";
+        if (updated.get("etaTimingMode") instanceof String rawMode && !rawMode.isBlank()) {
+            try {
+                currentMode = com.nelja.urqr.common.access.LiveOrderEtaService.normalizeTimingMode(rawMode);
+            } catch (IllegalArgumentException ignored) {
+                currentMode = "STATION_WISE";
+            }
+        }
+        String nextMode = currentMode;
+        if (request.etaTimingMode() != null && !request.etaTimingMode().isBlank()) {
+            try {
+                nextMode = com.nelja.urqr.common.access.LiveOrderEtaService.normalizeTimingMode(request.etaTimingMode());
+            } catch (IllegalArgumentException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+            }
+        }
+        updated.put("liveEtaEnabled", nextLiveEta);
+        updated.put("etaTimingMode", nextMode);
+        hotel.updateReceiptSettings(updated);
+        hotels.save(hotel);
+        if (liveOrderEta != null) {
+            liveOrderEta.evictHotelConfig(hotelId);
+        }
+        if (events != null) {
+            events.publishEvent(new com.nelja.urqr.common.realtime.HotelCatalogInvalidatedEvent(hotelId));
+        }
+        audit.recordSystem(hotelId, "HOTEL_ETA_CONFIG_CHANGED", "Hotel", hotelId,
+                "liveEtaEnabled=" + nextLiveEta + ";etaTimingMode=" + nextMode);
+        return new HotelEtaPermissionState(hotelId, nextLiveEta, nextMode);
+    }
+
+    public record HotelEtaPermissionState(String hotelId, boolean liveEtaEnabled, String etaTimingMode) { }
+    public record EtaConfigUpdateRequest(Boolean liveEtaEnabled, String etaTimingMode) { }
 
     public record PackageOption(String packageCode, String packageName, int priceInr, List<String> enabledModules) { }
     public record HotelPackageState(String hotelId, String packageCode, String packageName,

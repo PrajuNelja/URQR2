@@ -94,6 +94,9 @@ public class HotelService {
         boolean liveEtaEnabled = liveOrderEta != null
                 ? liveOrderEta.isLiveEtaEnabled(details)
                 : bool(details, "liveEtaEnabled", true);
+        String etaTimingMode = liveOrderEta != null
+                ? liveOrderEta.extractTimingMode(details)
+                : LiveOrderEtaService.normalizeTimingMode(text(details, "etaTimingMode"));
         PromoScheduleConfig promoRules = promoPricing != null
                 ? promoPricing.extractConfig(details)
                 : PromoScheduleConfig.empty();
@@ -101,7 +104,7 @@ public class HotelService {
         return new HotelSettings(hotel.getId(), decimal(details, "cgstRate"), decimal(details, "sgstRate"),
                 decimal(details, "vatRate"), text(details, "receiptHeader"), text(details, "receiptFooter"),
                 bool(details, "selfCheckoutEnabled", false), bool(details, "payAtCounterEnabled", true),
-                bool(details, "splitBillEnabled", true), liveEtaEnabled, etaStationDefaults,
+                bool(details, "splitBillEnabled", true), liveEtaEnabled, etaTimingMode, etaStationDefaults,
                 combosHappyHourEnabled, promoRules);
     }
 
@@ -117,8 +120,17 @@ public class HotelService {
         putIfPresent(updated, "selfCheckoutEnabled", patch.selfCheckoutEnabled());
         putIfPresent(updated, "payAtCounterEnabled", patch.payAtCounterEnabled());
         putIfPresent(updated, "splitBillEnabled", patch.splitBillEnabled());
-        boolean etaChanged = patch.liveEtaEnabled() != null || patch.etaStationDefaults() != null;
+        boolean etaChanged = patch.liveEtaEnabled() != null
+                || patch.etaTimingMode() != null
+                || patch.etaStationDefaults() != null;
         putIfPresent(updated, "liveEtaEnabled", patch.liveEtaEnabled());
+        if (patch.etaTimingMode() != null) {
+            try {
+                updated.put("etaTimingMode", LiveOrderEtaService.normalizeTimingMode(patch.etaTimingMode()));
+            } catch (IllegalArgumentException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+            }
+        }
         if (patch.etaStationDefaults() != null) {
             Map<String, Map<String, Integer>> normalizedStations = new java.util.LinkedHashMap<>();
             for (Map.Entry<String, StationEtaSetting> entry : patch.etaStationDefaults().entrySet()) {
