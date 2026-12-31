@@ -140,6 +140,19 @@ public class ChairSplitBillService {
     @Transactional
     public SplitBillStateResponse getOrderSplitState(String orderId, String trackingToken, String splitJoinToken) {
         ChairAccessContext ctx = resolveChairAccessFromOrder(orderId, trackingToken, splitJoinToken);
+        List<Map<String, Object>> targetRows = jdbc.queryForList("""
+                SELECT vacated_at, created_at
+                  FROM pos_order
+                 WHERE hotel_id = ? AND id = ? AND chair_id = ?
+                 LIMIT 1
+                """, ctx.hotel().getId(), orderId, ctx.chairId());
+        if (!ctx.payOnly() && !targetRows.isEmpty() && targetRows.getFirst().get("vacated_at") != null) {
+            Timestamp vacatedTs = (Timestamp) targetRows.getFirst().get("vacated_at");
+            Timestamp createdTs = (Timestamp) targetRows.getFirst().get("created_at");
+            return buildHistoricalOrderSplitStateResponse(
+                    ctx.hotel(), ctx.chairId(), ctx.chairCode(), orderId,
+                    vacatedTs.toInstant(), createdTs == null ? Instant.EPOCH : createdTs.toInstant());
+        }
         return buildSplitStateResponse(ctx);
     }
 
@@ -721,6 +734,11 @@ public class ChairSplitBillService {
                 s.paymentUrl(),
                 "UPI".equals(s.method()) ? s.paymentUrl() : null)).toList();
 
+        boolean issueOrderTokens = remainingDuePaise == 0 && !orders.isEmpty();
+        String settledTrackingToken = issueOrderTokens
+                ? tokens.issueChairSplitSettledTrackingToken(hotelId, orders.getFirst().id())
+                : null;
+
         return new SplitBillStateResponse(
                 session == null ? null : session.id(),
                 chairCode,
@@ -743,9 +761,11 @@ public class ChairSplitBillService {
                 null,
                 orders.stream().map(o -> new SplitRoundOrderSummary(
                         o.id(), o.orderNumber(), o.kitchenStatus(), o.paymentStatus(),
-                        toPaise(o.grandTotal()), o.paidPaise(), o.writeOffPaise())).toList(),
+                        toPaise(o.grandTotal()), o.paidPaise(), o.writeOffPaise(),
+                        issueOrderTokens ? tokens.issueChairSplitSettledTrackingToken(hotelId, o.id()) : null)).toList(),
                 units,
-                shareViews);
+                shareViews,
+                settledTrackingToken);
     }
 
     private SplitSessionRow loadSplitSessionForHistoricalOrder(
@@ -909,10 +929,10 @@ public class ChairSplitBillService {
                 s.paymentUrl(),
                 "UPI".equals(s.method()) ? s.paymentUrl() : null)).toList();
 
-        String settledTrackingToken = (remainingDuePaise == 0 && !orders.isEmpty())
-                ? tokens.issueTrackingToken(hotelId, orders.getFirst().id())
-                : null;
         boolean issueOrderTokens = remainingDuePaise == 0 && !orders.isEmpty();
+        String settledTrackingToken = issueOrderTokens
+                ? tokens.issueChairSplitSettledTrackingToken(hotelId, orders.getFirst().id())
+                : null;
 
         return new SplitBillStateResponse(
                 session == null ? null : session.id(),
@@ -937,7 +957,7 @@ public class ChairSplitBillService {
                 orders.stream().map(o -> new SplitRoundOrderSummary(
                         o.id(), o.orderNumber(), o.kitchenStatus(), o.paymentStatus(),
                         toPaise(o.grandTotal()), o.paidPaise(), o.writeOffPaise(),
-                        issueOrderTokens ? tokens.issueTrackingToken(hotelId, o.id()) : null)).toList(),
+                        issueOrderTokens ? tokens.issueChairSplitSettledTrackingToken(hotelId, o.id()) : null)).toList(),
                 units,
                 shareViews,
                 settledTrackingToken);

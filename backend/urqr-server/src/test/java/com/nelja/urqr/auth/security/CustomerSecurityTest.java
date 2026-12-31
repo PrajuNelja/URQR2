@@ -174,6 +174,46 @@ class CustomerSecurityTest {
                 () -> service.verifyOrderTrackingToken(ORDER, wrongJtiToken));
     }
 
+    @Test
+    void verifyOrderTrackingTokenAcceptsSettledSplitTokenOnlyWhenQrChairOrderIsPaid() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        HotelRlsContext rls = mock(HotelRlsContext.class);
+        PublicTableTokenService service = new PublicTableTokenService(
+                objectMapper, SECRET, 86_400, 300,
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                mock(com.nelja.urqr.auth.hotel.HotelRepository.class),
+                jdbc,
+                rls,
+                new CentrifugoTokenService(objectMapper, SECRET, 300, Clock.fixed(NOW, ZoneOffset.UTC)));
+        String settledSplitToken = service.issueChairSplitSettledTrackingToken(HOTEL, ORDER);
+        String wrongOrderToken = service.issueChairSplitSettledTrackingToken(HOTEL, "other-order");
+
+        String[] statusHolder = { "PAID" };
+        org.mockito.Mockito.when(jdbc.query(
+                ArgumentMatchers.anyString(),
+                ArgumentMatchers.<RowMapper<Object>>any(),
+                ArgumentMatchers.eq(ORDER),
+                ArgumentMatchers.eq(HOTEL)))
+                .thenAnswer(invocation -> {
+                    RowMapper<?> mapper = invocation.getArgument(1);
+                    ResultSet rs = mock(ResultSet.class);
+                    org.mockito.Mockito.when(rs.getString("order_source")).thenReturn("QR_CUSTOMER");
+                    org.mockito.Mockito.when(rs.getString("chair_id")).thenReturn("chair-grha4");
+                    org.mockito.Mockito.when(rs.getString("tracking_token_hash"))
+                            .thenReturn("a".repeat(64));
+                    org.mockito.Mockito.when(rs.getString("payment_status")).thenReturn(statusHolder[0]);
+                    return List.of(mapper.mapRow(rs, 0));
+                });
+
+        assertEquals(HOTEL, service.verifyOrderTrackingToken(ORDER, settledSplitToken));
+        assertThrows(ResponseStatusException.class,
+                () -> service.verifyOrderTrackingToken(ORDER, wrongOrderToken));
+
+        statusHolder[0] = "PARTIAL";
+        assertThrows(ResponseStatusException.class,
+                () -> service.verifyOrderTrackingToken(ORDER, settledSplitToken));
+    }
+
     private PublicTableTokenService tokens(Clock clock) {
         return new PublicTableTokenService(objectMapper, SECRET, 86_400, 300, clock);
     }

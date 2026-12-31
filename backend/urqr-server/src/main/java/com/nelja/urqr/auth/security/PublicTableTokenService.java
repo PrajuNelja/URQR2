@@ -112,6 +112,11 @@ public class PublicTableTokenService {
         return issueTrackingToken(hotelId, orderId, now(), UUID.randomUUID().toString());
     }
 
+    /** Mints an HMAC-signed order tracking token restricted to already-paid split chair receipts. */
+    public String issueChairSplitSettledTrackingToken(String hotelId, String orderId) {
+        return issueTrackingToken(hotelId, orderId, now(), "chair_split_settled:" + orderId);
+    }
+
     /** Deterministic token issuance for replaying an idempotent order response. */
     public String issueTrackingToken(String hotelId, String orderId, Instant issuedAt, String tokenId) {
         requireIdentifier(hotelId, "hotelId");
@@ -239,38 +244,44 @@ public class PublicTableTokenService {
         }
         rls.bindHotel(hotelId);
         List<TrackedOrderTokenRow> rows = jdbc.query("""
-                SELECT order_source, chair_id, tracking_token_hash FROM pos_order
+                SELECT order_source, chair_id, tracking_token_hash, payment_status FROM pos_order
                  WHERE id = ? AND hotel_id = ? AND (order_source = 'QR_CUSTOMER' OR chair_id IS NOT NULL)
                 """, (rs, row) -> new TrackedOrderTokenRow(
                 rs.getString("order_source"),
                 rs.getString("chair_id"),
-                rs.getString("tracking_token_hash")), orderId, hotelId);
+                rs.getString("tracking_token_hash"),
+                rs.getString("payment_status")), orderId, hotelId);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired order tracking token");
         }
         TrackedOrderTokenRow matched = rows.getFirst();
+        boolean settledSplitAllowed = matched.chairId() != null
+                && "PAID".equalsIgnoreCase(matched.paymentStatus())
+                && hasTokenIdClaim(trackingToken, "chair_split_settled:" + orderId);
         if ("QR_CUSTOMER".equals(matched.orderSource())) {
-            if (!matchesTrackingTokenHash(trackingToken, matched.trackingTokenHash())) {
+            if (!matchesTrackingTokenHash(trackingToken, matched.trackingTokenHash()) && !settledSplitAllowed) {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired order tracking token");
             }
             return hotelId;
         }
-        if (matched.chairId() == null || !isChairDerivedTrackingToken(trackingToken, orderId)) {
+        if (matched.chairId() == null
+                || (!hasTokenIdClaim(trackingToken, "chair:" + orderId) && !settledSplitAllowed)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired order tracking token");
         }
         return hotelId;
     }
 
-    private boolean isChairDerivedTrackingToken(String token, String orderId) {
+    private boolean hasTokenIdClaim(String token, String expectedJti) {
         try {
             Map<String, Object> claims = verify(token);
-            return ("chair:" + orderId).equals(claims.get("jti"));
+            return expectedJti.equals(claims.get("jti"));
         } catch (RuntimeException | GeneralSecurityException | IOException exception) {
             return false;
         }
     }
 
-    private record TrackedOrderTokenRow(String orderSource, String chairId, String trackingTokenHash) {}
+    private record TrackedOrderTokenRow(String orderSource, String chairId, String trackingTokenHash,
+            String paymentStatus) {}
 
     /** The returned JWT is a Centrifugo subscribe token for exactly one guest order channel. */
     public GuestRealtimeToken issueGuestRealtimeToken(String trackingToken, String hotelId, String orderId) {
