@@ -5,6 +5,7 @@ import type { PublicOrderStatus } from "@urqr/types";
 import {
   ArrowRight,
   Bell,
+  ChefHat,
   Clock,
   PlusCircle,
   ReceiptText,
@@ -141,17 +142,14 @@ function formatRoundEtaDisplay(
   if (trackedOrder.etaStatus === "FINISHING_UP" || trackedOrder.etaOverdue) {
     return { text: "Finishing Up Now", tone: "overdue" };
   }
-  if (
-    trackedOrder.etaMinMinutes != null &&
-    trackedOrder.etaMaxMinutes != null
-  ) {
-    const nextMax = trackedOrder.etaMaxMinutes - elapsedMinutes;
-    if (nextMax <= 0) {
+  const rawEta = trackedOrder.etaMaxMinutes ?? trackedOrder.etaMinMinutes;
+  if (rawEta != null) {
+    const nextEta = rawEta - elapsedMinutes;
+    if (nextEta <= 0) {
       return { text: "Finishing Up Now", tone: "overdue" };
     }
-    const nextMin = Math.max(1, trackedOrder.etaMinMinutes - elapsedMinutes);
     return {
-      text: `~${nextMin}–${Math.max(nextMin + 1, nextMax)} min`,
+      text: `${Math.max(1, nextEta)} min`,
       tone: "active",
     };
   }
@@ -203,16 +201,13 @@ export function OrderTrackingPage({
   const [realtimeState, setRealtimeState] =
     useState<PublicRealtimeConnectionState>("idle");
   const [statusAnnouncement, setStatusAnnouncement] = useState("");
-  const [syncAnchor, setSyncAnchor] = useState<{
-    orderId: string;
-    receivedClientMs: number;
-  } | null>(null);
   const [clientTickMs, setClientTickMs] = useState(() => Date.now());
 
   const queryKey = customerQueryKeys.order(orderId, trackingToken);
 
   const {
     data: order,
+    dataUpdatedAt,
     isLoading,
     isError,
     error,
@@ -321,7 +316,6 @@ export function OrderTrackingPage({
         }
         if (
           event.itemsUpdated ||
-          Boolean(event.kitchenStatus || event.itemKitchenStatus) ||
           (event.paymentStatus?.toUpperCase() === "PAID" &&
             (!event.paymentMode || !event.receiptNumber))
         ) {
@@ -392,16 +386,6 @@ export function OrderTrackingPage({
     order?.kitchenStatus === "CANCELLED";
 
   useEffect(() => {
-    if (!order?.orderId || !order?.serverTime) return;
-    const parsedServerMs = Date.parse(order.serverTime);
-    if (!Number.isFinite(parsedServerMs)) return;
-    setSyncAnchor({
-      orderId: order.orderId,
-      receivedClientMs: Date.now(),
-    });
-  }, [order?.orderId, order?.serverTime]);
-
-  useEffect(() => {
     if (!order || order.liveEtaEnabled === false || isPrimaryOrderFinished) {
       return;
     }
@@ -412,12 +396,11 @@ export function OrderTrackingPage({
   }, [order, isPrimaryOrderFinished]);
 
   const elapsedSinceSyncMinutes = useMemo(() => {
-    if (!syncAnchor || !order || syncAnchor.orderId !== order.orderId) return 0;
-    return Math.max(
-      0,
-      Math.floor((clientTickMs - syncAnchor.receivedClientMs) / 60_000),
-    );
-  }, [clientTickMs, order, syncAnchor]);
+    if (!order?.orderId || !order?.serverTime || !dataUpdatedAt) return 0;
+    const parsedServerMs = Date.parse(order.serverTime);
+    if (!Number.isFinite(parsedServerMs)) return 0;
+    return Math.max(0, Math.floor((clientTickMs - dataUpdatedAt) / 60_000));
+  }, [clientTickMs, dataUpdatedAt, order?.orderId, order?.serverTime]);
 
   const primaryEtaBadge = useMemo(
     () =>
@@ -703,14 +686,14 @@ export function OrderTrackingPage({
 
           {order ? (
             <>
-              {/* Live Status Banner Card (matches live_order_tracking_verdant_home_mobile/code.html) */}
+              {/* Live Status Banner Card (matches Mockup Screen 4) */}
               <section
                 aria-label="Current order status"
-                className="flex flex-col gap-2 rounded-[12px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-4"
+                className="flex flex-col gap-2.5 rounded-[14px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-4 shadow-[0_2px_8px_rgba(59,42,30,0.03)]"
               >
-                <div className="flex flex-col gap-0.5 min-w-0">
+                <div className="flex flex-col gap-1 min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                    <span className="min-w-0 break-words font-[var(--urqr-font-mono)] text-[12px] leading-[16px] tabular-nums text-[var(--urqr-text-muted)]">
+                    <span className="min-w-0 break-words font-[var(--urqr-font-mono)] text-[12px] font-semibold leading-[16px] tabular-nums text-[var(--urqr-text-muted)]">
                       {numberedOrdersNewestFirst.length > 1
                         ? `Orders ${numberedOrdersNewestFirst.map(({ order: ord }) => `#${ord.orderNumber}`).join(", ")}`
                         : `Order #${order.orderNumber}`}
@@ -718,13 +701,13 @@ export function OrderTrackingPage({
                     {primaryEtaBadge ? (
                       <span
                         data-testid="order-eta-badge"
-                        className={`inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        className={`inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                           primaryEtaBadge.tone === "overdue"
                             ? "bg-[#FEF6E7] text-[#B56E18] border border-[#F3D9A4]"
                             : primaryEtaBadge.tone === "ready" ||
                                 primaryEtaBadge.tone === "done"
-                              ? "bg-[var(--urqr-success-bg)] text-[var(--urqr-primary-active)] border border-[var(--urqr-success-border)]"
-                              : "bg-[var(--urqr-surface-alt)] text-[var(--urqr-text)] border border-[var(--urqr-border)]"
+                              ? "bg-[#EEF6EC] text-[#2E7D32] border border-[#A7D7A2]"
+                              : "bg-[#FDF5E8] text-[#5C3D26] border border-[#E7D4BA]"
                         }`}
                       >
                         <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -732,9 +715,23 @@ export function OrderTrackingPage({
                       </span>
                     ) : null}
                   </div>
-                  <h1 className="font-[var(--urqr-font-display)] text-[20px] font-semibold leading-[28px] tracking-[-0.1px] text-[var(--urqr-text)]">
-                    {currentHeadline}
-                  </h1>
+                  <div className="mt-0.5 flex items-center gap-2.5">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E4D8C3] bg-[#FAF3E6] text-[#5C3D26]">
+                      <ChefHat className="h-4.5 w-4.5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <h1 className="font-[var(--urqr-font-display)] text-[19px] font-bold leading-tight tracking-[-0.1px] text-[var(--urqr-text)]">
+                        {currentHeadline}
+                      </h1>
+                      {order.kitchenStatus !== "CANCELLED" ? (
+                        <p className="text-[11.5px] text-[var(--urqr-text-muted)]">
+                          {order.kitchenStatus === "SERVED"
+                            ? "All active dishes delivered cleanly to your seat."
+                            : "Live updates synced directly from kitchen stations."}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
                 </div>
 
                 {order.liveEtaEnabled !== false &&
@@ -743,28 +740,32 @@ export function OrderTrackingPage({
                 order.kitchenStatus !== "CANCELLED" ? (
                   <div
                     data-testid="order-station-progress"
-                    className="flex flex-wrap gap-1.5 pt-0.5"
+                    className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-1.5 pt-1"
                   >
-                    {order.stationProgress.map((st) => (
-                      <span
-                        key={st.stationCode}
-                        data-testid={`station-progress-${st.stationCode}`}
-                        className={`inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${
-                          st.status === "READY" || st.status === "SERVED"
-                            ? "border-[var(--urqr-success-border)] bg-[var(--urqr-success-bg)]/60 text-[var(--urqr-primary-active)]"
-                            : st.overdue || st.status === "FINISHING_UP"
-                              ? "border-[#F3D9A4] bg-[#FEF6E7] text-[#B56E18]"
-                              : "border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] text-[var(--urqr-text-secondary)]"
-                        }`}
-                      >
-                        <span className="font-semibold">{st.stationLabel}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">
-                          {st.etaLabel ??
-                            `${st.completedCount}/${st.itemCount} Done`}
-                        </span>
-                      </span>
-                    ))}
+                    {order.stationProgress.map((st) => {
+                      const isDone = st.status === "READY" || st.status === "SERVED";
+                      const isLate = Boolean(st.overdue || st.status === "FINISHING_UP");
+                      return (
+                        <div
+                          key={st.stationCode}
+                          data-testid={`station-progress-${st.stationCode}`}
+                          className={`flex min-w-0 flex-col justify-between gap-0.5 rounded-[10px] border px-2.5 py-2 text-left transition-colors ${
+                            isDone
+                              ? "border-[#A7D7A2] bg-[#EEF6EC]/70 text-[#2E7D32]"
+                              : isLate
+                                ? "border-[#F3D9A4] bg-[#FEF6E7] text-[#B56E18]"
+                                : "border-[var(--urqr-border)] bg-[#FAF6EE] text-[#3B2A1E]"
+                          }`}
+                        >
+                          <span className="truncate text-[10.5px] font-bold leading-tight">
+                            {st.stationLabel}
+                          </span>
+                          <span className="truncate font-[var(--urqr-font-mono)] text-[10.5px] font-semibold leading-tight tabular-nums">
+                            {st.etaLabel ?? `${st.completedCount}/${st.itemCount} Done`}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 ) : null}
 
@@ -1026,25 +1027,25 @@ export function OrderTrackingPage({
 
         {/* Bottom Pre-Payment / Receipt Action Bar */}
         {order ? (
-          <footer className="z-20 flex shrink-0 flex-col gap-2 border-t border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+          <footer className="z-20 flex shrink-0 items-center gap-2 border-t border-[var(--urqr-border)] bg-[var(--urqr-surface)]/95 px-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-sm">
             {effectiveHotelCode && effectiveTableCode ? (
               effectiveHotelCode === CHAIR_ROUTE_SENTINEL ? (
                 <Link
                   to="/c/$chairCode"
                   params={{ chairCode: effectiveTableCode }}
                   search={qrToken ? { t: qrToken } : {}}
-                  className="urqr-focus inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-[var(--urqr-border)] bg-[var(--urqr-surface)] px-4 py-2.5 text-[13px] font-semibold text-[var(--urqr-text)] transition-colors hover:bg-[var(--urqr-surface-container)]"
+                  className="urqr-focus inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--urqr-border-strong)] bg-[var(--urqr-surface)] px-4 py-3 text-[13px] font-bold text-[#3B2A1E] transition-colors hover:bg-[var(--urqr-surface-alt)]"
                 >
-                  <PlusCircle className="h-4 w-4 text-[var(--urqr-primary)]" aria-hidden="true" />
+                  <PlusCircle className="h-4 w-4 text-[#5C3D26]" aria-hidden="true" />
                   <span>Add Items</span>
                 </Link>
               ) : (
                 <Link
                   to="/h/$hotelCode/t/$tableCode"
                   params={{ hotelCode: effectiveHotelCode, tableCode: effectiveTableCode }}
-                  className="urqr-focus inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-[var(--urqr-border)] bg-[var(--urqr-surface)] px-4 py-2.5 text-[13px] font-semibold text-[var(--urqr-text)] transition-colors hover:bg-[var(--urqr-surface-container)]"
+                  className="urqr-focus inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--urqr-border-strong)] bg-[var(--urqr-surface)] px-4 py-3 text-[13px] font-bold text-[#3B2A1E] transition-colors hover:bg-[var(--urqr-surface-alt)]"
                 >
-                  <PlusCircle className="h-4 w-4 text-[var(--urqr-primary)]" aria-hidden="true" />
+                  <PlusCircle className="h-4 w-4 text-[#5C3D26]" aria-hidden="true" />
                   <span>Add Items</span>
                 </Link>
               )
@@ -1061,10 +1062,10 @@ export function OrderTrackingPage({
                 to="/order/$orderId/receipt"
                 params={{ orderId: order.orderId }}
                 search={trackingToken ? { token: trackingToken } : {}}
-                className="urqr-focus inline-flex w-full items-center justify-center gap-2 rounded-full bg-[var(--urqr-primary)] px-4 py-3 text-[14px] font-semibold text-[var(--urqr-on-primary)] transition-colors hover:bg-[var(--urqr-primary-active)]"
+                className="urqr-focus inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#5C3D26] px-4 py-3 text-[13.5px] font-bold text-white shadow-[0_6px_14px_rgba(92,61,38,0.22)] transition-colors hover:bg-[#49301D]"
               >
                 <ReceiptText className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>View Receipt</span>
+                <span className="truncate">View Receipt</span>
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
             ) : unpaidBillOrders.length > 0 ? (
@@ -1081,39 +1082,37 @@ export function OrderTrackingPage({
                     (item.kitchenStatus ?? trackedOrder.kitchenStatus) === "SERVED",
                 );
               }) ? (
-                <div className="flex w-full flex-col gap-2">
-                  <Link
-                    to="/order/$orderId/payment"
-                    params={{ orderId: order.orderId }}
-                    search={
-                      trackingToken
-                        ? isPartialChairPayment
-                          ? { token: trackingToken, split: "1" }
-                          : { token: trackingToken }
-                        : isPartialChairPayment
-                          ? { split: "1" }
-                          : {}
-                    }
-                    className="urqr-focus inline-flex w-full items-center justify-center gap-2 rounded-full bg-[var(--urqr-primary)] px-4 py-3 text-[14px] font-semibold text-[var(--urqr-on-primary)] transition-colors hover:bg-[var(--urqr-primary-active)]"
-                  >
-                    <CardPaymentIcon size={16} className="shrink-0" />
-                    <span>
-                      {isPartialChairPayment
-                        ? `Pay Remaining ${formatINR(combinedRemainingPaise)}`
-                        : "Proceed to Pay"}
-                    </span>
-                    <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  </Link>
-                </div>
+                <Link
+                  to="/order/$orderId/payment"
+                  params={{ orderId: order.orderId }}
+                  search={
+                    trackingToken
+                      ? isPartialChairPayment
+                        ? { token: trackingToken, split: "1" }
+                        : { token: trackingToken }
+                      : isPartialChairPayment
+                        ? { split: "1" }
+                        : {}
+                  }
+                  className="urqr-focus inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#5C3D26] px-4 py-3 text-[13.5px] font-bold text-white shadow-[0_6px_14px_rgba(92,61,38,0.22)] transition-colors hover:bg-[#49301D]"
+                >
+                  <CardPaymentIcon size={16} className="shrink-0" />
+                  <span className="truncate">
+                    {isPartialChairPayment
+                      ? `Pay Remaining ${formatINR(combinedRemainingPaise)}`
+                      : "Proceed to Pay"}
+                  </span>
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
               ) : (
                 <button
                   type="button"
                   disabled
                   aria-disabled="true"
-                  className="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-full bg-[var(--urqr-primary)] px-4 py-3 text-[14px] font-semibold text-[var(--urqr-on-primary)] opacity-50"
+                  className="inline-flex min-w-0 flex-1 cursor-not-allowed items-center justify-center gap-1.5 rounded-full bg-[#5C3D26] px-4 py-3 text-[13.5px] font-bold text-white opacity-45"
                 >
                   <CardPaymentIcon size={16} className="shrink-0" />
-                  <span>Proceed to Pay</span>
+                  <span className="truncate">Proceed to Pay</span>
                   <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </button>
               )

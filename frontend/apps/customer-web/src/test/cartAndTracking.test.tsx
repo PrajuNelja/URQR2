@@ -246,10 +246,10 @@ describe("CartPage & OrderTrackingPage (360x800 Flow)", () => {
 
     useCartStore.getState().syncTableContext("GRANDHORIZON", "T04");
     useCartStore.getState().addItem({
-      id: "MENUGRA0002",
+      id: "MENUGRA0003",
       categoryId: "cat-starters",
       name: "Crispy Paneer 65",
-      pricePaise: 18000,
+      pricePaise: 22000,
       cgstRate: 2.5,
       sgstRate: 2.5,
       available: true,
@@ -266,9 +266,9 @@ describe("CartPage & OrderTrackingPage (360x800 Flow)", () => {
       name: /^Place Order$/i,
     });
     expect(placeOrderBtn).not.toHaveTextContent(/₹/);
-    // Cart summary displays combined Total Payable (First order ₹147.00 + Paneer ₹189.00 = ₹336.00)
+    // Cart summary displays combined Total Payable (First order ₹147.00 + Paneer ₹231.00 = ₹378.00)
     expect(screen.getByTestId("cart-previous-orders-total")).toHaveTextContent("147.00");
-    expect(screen.getByTestId("cart-total")).toHaveTextContent("336.00");
+    expect(screen.getByTestId("cart-total")).toHaveTextContent("378.00");
 
     fireEvent.click(placeOrderBtn);
 
@@ -281,7 +281,7 @@ describe("CartPage & OrderTrackingPage (360x800 Flow)", () => {
         screen.getByTestId("order-item-tracker-MENUGRA0001"),
       ).toBeInTheDocument();
       expect(
-        screen.getByTestId("order-item-tracker-MENUGRA0002"),
+        screen.getByTestId("order-item-tracker-MENUGRA0003"),
       ).toBeInTheDocument();
     });
 

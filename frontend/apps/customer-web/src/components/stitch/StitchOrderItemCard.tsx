@@ -58,13 +58,13 @@ export function StitchOrderItemCard({
     if (item.etaStatus === "FINISHING_UP" || item.overdue) {
       return { text: "Finishing Up Now", tone: "overdue" as const };
     }
-    if (item.etaMinMinutes != null && item.etaMaxMinutes != null) {
-      const nextMax = item.etaMaxMinutes - elapsedSinceSyncMinutes;
-      if (nextMax <= 0) {
+    const rawEta = item.etaMaxMinutes ?? item.etaMinMinutes;
+    if (rawEta != null) {
+      const nextEta = rawEta - elapsedSinceSyncMinutes;
+      if (nextEta <= 0) {
         return { text: "Finishing Up Now", tone: "overdue" as const };
       }
-      const nextMin = Math.max(1, item.etaMinMinutes - elapsedSinceSyncMinutes);
-      return { text: `~${nextMin}–${Math.max(nextMin + 1, nextMax)}m`, tone: "active" as const };
+      return { text: `${Math.max(1, nextEta)} min`, tone: "active" as const };
     }
     return item.etaLabel ? { text: item.etaLabel, tone: "active" as const } : null;
   })();
@@ -72,12 +72,12 @@ export function StitchOrderItemCard({
   return (
     <article
       data-testid={`order-item-tracker-${item.menuItemId}`}
-      className="flex flex-col gap-2.5 rounded-[12px] border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)]/55 p-3"
+      className="flex flex-col gap-2.5 rounded-[14px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-3 shadow-[0_2px_8px_rgba(59,42,30,0.03)] transition-all duration-200"
     >
-      {/* Dish photo + Title + Qty pill */}
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[6px] border border-[var(--urqr-border)]">
+      {/* Dish photo + Title + Qty pill + Price */}
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-[8px] border border-[var(--urqr-border)]">
             <StitchDishThumb
               name={item.name}
               size="sm"
@@ -86,7 +86,7 @@ export function StitchOrderItemCard({
             />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="truncate font-[var(--urqr-font-display)] text-[14px] font-semibold leading-tight text-[var(--urqr-text)]">
+            <h3 className="truncate font-[var(--urqr-font-display)] text-[14px] font-bold leading-tight text-[var(--urqr-text)]">
               {item.name}
             </h3>
             {item.addons && item.addons.length > 0 ? (
@@ -102,50 +102,55 @@ export function StitchOrderItemCard({
           </div>
         </div>
 
-        <span className="inline-flex h-5 min-w-[24px] shrink-0 items-center justify-center rounded bg-[var(--urqr-surface-high)] px-1.5 font-mono text-[11px] font-medium tabular-nums text-[var(--urqr-text)]">
-          {item.quantity}×
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="inline-flex h-5 min-w-[24px] items-center justify-center rounded-md bg-[var(--urqr-surface-alt)] border border-[var(--urqr-border)] px-1.5 font-mono text-[11px] font-bold tabular-nums text-[var(--urqr-text)]">
+            {item.quantity}×
+          </span>
+          <span className="font-[var(--urqr-font-mono)] text-[13px] font-extrabold tabular-nums text-[#2B1F17]">
+            {formatINR(getOrderLineBasePaise(item))}
+          </span>
+        </div>
       </div>
 
-      {/* Per-item Live Status Pill + Optional Round Tag + Highlighted Line Price */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Station tag + Per-item Live Status Pill + Active ETA Pill */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {item.stationLabel ? (
+            <span className="inline-flex max-w-full items-center truncate rounded-full border border-[#E7D4BA] bg-[#FDF5E8] px-2.5 py-0.5 text-[11px] font-semibold leading-tight text-[#87451F]">
+              {item.stationLabel}
+            </span>
+          ) : null}
+
           <span
             data-testid={`order-item-status-${item.id ?? item.menuItemId}`}
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-semibold leading-tight ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold leading-tight ${
               kitchenStatus === "CANCELLED"
                 ? "bg-[var(--urqr-error-bg)] text-[var(--urqr-error)]"
                 : meta.done
-                  ? "bg-[var(--urqr-primary)] text-[var(--urqr-on-primary)]"
+                  ? "bg-[#5C3D26] text-white"
                   : meta.pulsing
-                    ? "bg-[var(--urqr-success-bg)] text-[var(--urqr-on-success-container)]"
-                    : "bg-[var(--urqr-surface-high)] text-[var(--urqr-text-secondary)]"
+                    ? "bg-[#EEF6EC] text-[#2E7D32] border border-[#A7D7A2]"
+                    : "bg-[var(--urqr-surface-alt)] text-[var(--urqr-text-secondary)] border border-[var(--urqr-border)]"
             }`}
           >
             {meta.done ? (
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
             ) : meta.pulsing ? (
               <span className="relative flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--urqr-primary)] opacity-75" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[var(--urqr-primary)]" />
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2E7D32] opacity-75" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#2E7D32]" />
               </span>
             ) : null}
             <span>{meta.pill}</span>
           </span>
 
-          {item.stationLabel ? (
-            <span className="inline-flex max-w-full items-center truncate rounded-full border border-[var(--urqr-border)] bg-[var(--urqr-surface)] px-2.5 py-1 text-[11px] font-medium leading-tight text-[var(--urqr-text-muted)]">
-              {item.stationLabel}
-            </span>
-          ) : null}
-
           {effectiveEtaPill ? (
             <span
               data-testid={`order-item-eta-${item.id ?? item.menuItemId}`}
-              className={`inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold leading-tight ${
+              className={`inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold leading-tight ${
                 effectiveEtaPill.tone === "overdue"
-                  ? "bg-[#FEF6E7] text-[#B56E18]"
-                  : "border border-[var(--urqr-border)] bg-[var(--urqr-surface)] text-[var(--urqr-text-secondary)]"
+                  ? "border border-[#F3D9A4] bg-[#FEF6E7] text-[#B56E18]"
+                  : "border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] text-[var(--urqr-text-secondary)]"
               }`}
             >
               <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -154,27 +159,23 @@ export function StitchOrderItemCard({
           ) : null}
 
           {orderNumberTag ? (
-            <span className="rounded bg-[var(--urqr-surface)] px-2 py-1 font-mono text-[10.5px] font-medium leading-tight text-[var(--urqr-text-muted)]">
+            <span className="rounded bg-[var(--urqr-surface-alt)] px-2 py-0.5 font-mono text-[10.5px] font-medium leading-tight text-[var(--urqr-text-muted)]">
               #{orderNumberTag}
             </span>
           ) : null}
         </div>
-
-        <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-[6px] border border-[var(--urqr-success-border)]/70 bg-[var(--urqr-success-bg)]/55 px-2.5 py-1 font-[var(--urqr-font-mono)] text-[12px] font-bold leading-tight tabular-nums text-[var(--urqr-primary-active)]">
-          {formatINR(getOrderLineBasePaise(item))}
-        </span>
       </div>
 
       {/* 4-Step Individual Item Tracker & Stepper */}
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1.5 pt-0.5">
         <div className="grid grid-cols-4 gap-1" aria-hidden="true">
           {ITEM_STAGES.map((stage, idx) => (
             <span
               key={stage.key}
-              className={`h-1.5 rounded-full transition-colors ${
+              className={`h-1.5 rounded-full transition-colors duration-300 ${
                 idx < meta.bars
-                  ? "bg-[var(--urqr-primary)]"
-                  : "bg-[var(--urqr-border)]/60"
+                  ? "bg-[#5C3D26]"
+                  : "bg-[var(--urqr-border)]/70"
               }`}
             />
           ))}
@@ -195,14 +196,14 @@ export function StitchOrderItemCard({
                       : "justify-center"
                 } ${
                   isCurrent
-                    ? "font-semibold text-[var(--urqr-primary)]"
+                    ? "font-bold text-[#5C3D26]"
                     : isDone
                       ? "text-[var(--urqr-text)]"
                       : ""
                 }`}
               >
                 <Icon
-                  className={`h-3 w-3 ${isDone ? "text-[var(--urqr-primary)]" : ""}`}
+                  className={`h-3 w-3 shrink-0 ${isDone ? "text-[#5C3D26]" : ""}`}
                   aria-hidden="true"
                 />
                 <span>{stage.label}</span>
