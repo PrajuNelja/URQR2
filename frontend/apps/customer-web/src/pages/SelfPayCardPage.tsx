@@ -40,6 +40,7 @@ import {
   getDummyCardPreview,
   getSelfPayDraft,
   isSandboxPlaceholderUrl,
+  resolveSettledSplitNavigationTarget,
   saveDummyCardPreview,
   savePaymentFailure,
   saveSelfPayDraft,
@@ -264,7 +265,7 @@ export function SelfPayCardPage({
         void queryClient.invalidateQueries({
           queryKey: customerQueryKeys.splitBill(draft.chairCode, orderId, draft.splitJoinToken),
         });
-        let splitState: Awaited<ReturnType<typeof fetchChairSplitState>> | null = null;
+        let splitState: Awaited<ReturnType<typeof fetchChairSplitState>> | null;
         try {
           splitState = await fetchChairSplitState({
             chairCode: draft.chairCode,
@@ -282,13 +283,16 @@ export function SelfPayCardPage({
           navigateBackToSplit();
           return;
         }
-        const resolvedToken =
-          (!draft.splitJoinToken && trackingToken) ||
-          splitState.settledTrackingToken ||
-          splitState.orders[0]?.trackingToken ||
-          trackingToken ||
-          "";
-        if (!resolvedToken) {
+        const target = resolveSettledSplitNavigationTarget({
+          preferredOrderId: orderId,
+          preferredTrackingToken: trackingToken,
+          allowPreferredToken: !draft.splitJoinToken,
+          rounds: splitState.orders,
+          settledTrackingToken: splitState.settledTrackingToken,
+          lookupStoredToken: (id) =>
+            useSessionStore.getState().getTrackingTokenForOrder(id),
+        });
+        if (!target.orderId || !target.trackingToken) {
           navigateBackToSplit();
           return;
         }
@@ -302,7 +306,7 @@ export function SelfPayCardPage({
         for (const round of splitState.orders) {
           const roundToken =
             round.trackingToken ||
-            (round.orderId === orderId ? resolvedToken : null);
+            (round.orderId === target.orderId ? target.trackingToken : null);
           if (roundToken) {
             useSessionStore.getState().setActiveOrder({
               orderId: round.orderId,
@@ -316,6 +320,7 @@ export function SelfPayCardPage({
         }
         const batchIds = Array.from(
           new Set([
+            target.orderId,
             orderId,
             ...splitState.orders.map((o) => o.orderId),
             ...effectiveOrderIds,
@@ -324,12 +329,12 @@ export function SelfPayCardPage({
         );
         recordSettledBillBatch(batchIds);
         void queryClient.invalidateQueries({
-          queryKey: customerQueryKeys.order(orderId, resolvedToken),
+          queryKey: customerQueryKeys.order(target.orderId, target.trackingToken),
         });
         void navigate({
           to: "/order/$orderId/confirmed",
-          params: { orderId },
-          search: { token: resolvedToken },
+          params: { orderId: target.orderId },
+          search: { token: target.trackingToken },
         });
         return;
       }

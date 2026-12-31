@@ -1244,16 +1244,16 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
           !isOrderSettledPaid(order) ? (
             <div
               data-testid="payment-bill-mode-toggle"
-              className="grid grid-cols-2 gap-1.5 rounded-[12px] border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-1"
+              className="grid grid-cols-2 gap-1 rounded-[14px] border border-[#E4D8C3] bg-[#FAF3E6] p-1"
             >
               <button
                 type="button"
                 data-testid="payment-mode-full-btn"
                 onClick={() => setBillSplitView("FULL")}
-                className={`min-h-[38px] cursor-pointer rounded-[9px] px-3 text-xs font-bold transition ${
+                className={`min-h-[38px] cursor-pointer rounded-[10px] px-3 text-xs font-bold transition-all ${
                   billSplitView === "FULL"
-                    ? "bg-[var(--urqr-surface)] text-[var(--urqr-text)] shadow-2xs"
-                    : "text-[var(--urqr-text-muted)] hover:text-[var(--urqr-text)]"
+                    ? "bg-[#5C3D26] text-white shadow-2xs"
+                    : "text-[#78695B] hover:text-[#2B1F17]"
                 }`}
               >
                 Full Bill
@@ -1262,10 +1262,10 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
                 type="button"
                 data-testid="payment-mode-split-btn"
                 onClick={() => setBillSplitView("SPLIT")}
-                className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-3 text-xs font-bold transition ${
+                className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-[10px] px-3 text-xs font-bold transition-all ${
                   billSplitView === "SPLIT"
-                    ? "bg-[var(--urqr-primary)] text-white shadow-2xs"
-                    : "text-[var(--urqr-text-muted)] hover:text-[var(--urqr-text)]"
+                    ? "bg-[#5C3D26] text-white shadow-2xs"
+                    : "text-[#78695B] hover:text-[#2B1F17]"
                 }`}
               >
                 <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1289,6 +1289,15 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
               payAtCounterEnabled={order.payAtCounterEnabled !== false}
               onRequestFullBill={() => setBillSplitView("FULL")}
               onSettledChairComplete={() => {
+                const batchIds = Array.from(
+                  new Set([
+                    orderId,
+                    ...getPendingBillOrderIds(orderId),
+                    ...selectedPaymentOrders.map((entry) => entry.order.orderId),
+                    ...activeTableOrders.map((entry) => entry.order.orderId),
+                  ]),
+                );
+                recordSettledBillBatch(batchIds);
                 void navigate({
                   to: "/order/$orderId/confirmed",
                   params: { orderId },
