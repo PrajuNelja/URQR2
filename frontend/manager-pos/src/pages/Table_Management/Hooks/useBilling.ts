@@ -124,20 +124,24 @@ export const useBilling = () => {
     Record<string, Record<string, string>>
   >({});
   const [appliedCouponCode, setAppliedCouponCode] = useState<string>("");
-  const [availableCoupons, setAvailableCoupons] = useState<CouponRule[]>([]);
+  const [couponState, setCouponState] = useState<{
+    sessionKey: string;
+    coupons: CouponRule[];
+  }>({ sessionKey: "", coupons: [] });
 
   useEffect(() => {
-    if (!tenantId || !token) {
-      setAvailableCoupons([]);
-      return;
-    }
+    if (!tenantId || !token) return;
+    const sessionKey = `${tenantId}:${token}`;
     let cancelled = false;
     void getHotelPromos()
       .then((res) => {
         if (!cancelled) {
-          setAvailableCoupons(
-            res.combosHappyHourEnabled ? res.promoRules.coupons.filter((c) => c.active) : [],
-          );
+          setCouponState({
+            sessionKey,
+            coupons: res.combosHappyHourEnabled
+              ? res.promoRules.coupons.filter((c) => c.active)
+              : [],
+          });
         }
       })
       .catch(() => {
@@ -147,6 +151,14 @@ export const useBilling = () => {
       cancelled = true;
     };
   }, [tenantId, token]);
+
+  const availableCoupons = useMemo(
+    () =>
+      tenantId && token && couponState.sessionKey === `${tenantId}:${token}`
+        ? couponState.coupons
+        : [],
+    [couponState, tenantId, token],
+  );
 
   const setDishComboSelections = useCallback(
     (dishId: string | number, selections?: Record<string, string>) => {
@@ -749,6 +761,7 @@ export const useBilling = () => {
 
     if (hasItemTaxMetadata) {
       let subtotalPaise = 0;
+      const remainingPromoByDish = new Map<string, number>();
       const evaluatedLines: Array<{
         dish: Dish;
         grossPaise: number;
@@ -782,10 +795,14 @@ export const useBilling = () => {
 
         let discountPaise = 0;
         if (promo?.promoApplied) {
-          const promoUnits =
-            promo.maxPromoQtyPerOrder != null
-              ? Math.min(quantity, Math.max(1, promo.maxPromoQtyPerOrder))
-              : quantity;
+          let promoUnits = quantity;
+          if (promo.maxPromoQtyPerOrder != null) {
+            const cap = Math.max(1, promo.maxPromoQtyPerOrder);
+            const dishKey = String(dish.id);
+            const avail = remainingPromoByDish.get(dishKey) ?? cap;
+            promoUnits = Math.min(quantity, avail);
+            remainingPromoByDish.set(dishKey, Math.max(0, avail - promoUnits));
+          }
           discountPaise = Math.min(
             baseGrossPaise,
             Math.max(0, promo.promoSavingsPaise) * promoUnits,

@@ -56,6 +56,7 @@ const POS_PAGE_TITLES: Record<string, string> = {
   "/pos/billing": "Billing",
   "/pos/dashboard": "Dashboard",
   "/pos/menu": "Menu Management",
+  "/pos/offer": "Offers & Combos",
   "/pos/staff": "Staff Management",
 };
 

@@ -163,24 +163,28 @@ async function fetchCatalog(
       sgstRate: toOptionalNumber(item.sgstRate),
       vatRate: toOptionalNumber(item.vatRate),
       discountPercent: toOptionalNumber(item.discountPercent),
-      promo:
-        item.promo && typeof item.promo === "object"
-          ? (item.promo as Dish["promo"])
-          : null,
-      addons: Array.isArray(item.addons)
-        ? item.addons
-            .filter(
-              (a): a is Record<string, unknown> =>
-                typeof a === "object" && a !== null && typeof (a as Record<string, unknown>).id === "string" && typeof (a as Record<string, unknown>).name === "string",
-            )
-            .map((a, idx) => ({
-              id: String(a.id),
-              name: String(a.name),
-              priceDelta: toOptionalNumber(a.priceDelta) ?? 0,
-              available: a.available !== false,
-              sortOrder: typeof a.sortOrder === "number" ? a.sortOrder : idx,
-            }))
-        : undefined,
+      ...(item.promo && typeof item.promo === "object"
+        ? { promo: item.promo as Dish["promo"] }
+        : {}),
+      ...(Array.isArray(item.addons)
+        ? {
+            addons: item.addons
+              .filter(
+                (a): a is Record<string, unknown> =>
+                  typeof a === "object" &&
+                  a !== null &&
+                  typeof (a as Record<string, unknown>).id === "string" &&
+                  typeof (a as Record<string, unknown>).name === "string",
+              )
+              .map((a, idx) => ({
+                id: String(a.id),
+                name: String(a.name),
+                priceDelta: toOptionalNumber(a.priceDelta) ?? 0,
+                available: a.available !== false,
+                sortOrder: typeof a.sortOrder === "number" ? a.sortOrder : idx,
+              })),
+          }
+        : {}),
     });
   }
 
