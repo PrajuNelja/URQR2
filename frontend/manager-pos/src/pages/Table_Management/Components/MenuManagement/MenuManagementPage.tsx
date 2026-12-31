@@ -1030,6 +1030,8 @@ export default function MenuManagementPage() {
         initialValues={itemFormInitialValues}
         categories={categories}
         stationOptions={stationOptions}
+        etaTimingMode={hotelSettingsQuery.data?.etaTimingMode ?? "STATION_WISE"}
+        stationEtaDefaults={hotelSettingsQuery.data?.etaStationDefaults}
         isSubmitting={
           mutations.createItem.isPending || mutations.updateItem.isPending
         }
