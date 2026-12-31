@@ -309,9 +309,11 @@ export function WaiterMenuView({
       }
     },
     onError: (err) => {
-      onOrderError(
-        extractWaiterApiErrorMessage(err, "Failed to send order to Kitchen."),
-      );
+      const msg = extractWaiterApiErrorMessage(err, "Failed to send order to Kitchen.");
+      if (msg.includes("Offer price updated") || msg.includes("PRICE_CHANGED")) {
+        void queryClient.invalidateQueries({ queryKey: WAITER_MENU_ITEMS_KEY });
+      }
+      onOrderError(msg);
     },
   });
 

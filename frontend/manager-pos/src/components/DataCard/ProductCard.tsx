@@ -73,7 +73,9 @@ export function ProductCard({
         ? stock !== undefined
           ? `Only ${stock} left`
           : "Low stock"
-        : "Sold out";
+        : unavailableReason
+          ? "Scheduled"
+          : "Sold out";
 
   const stockVariant =
     stockState === "in-stock"
