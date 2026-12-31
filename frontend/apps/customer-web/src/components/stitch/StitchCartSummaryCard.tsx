@@ -71,22 +71,35 @@ export function StitchCartSummaryCard({
   return (
     <section
       aria-label="Bill summary"
-      className="flex flex-col gap-2 rounded-[16px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-3.5"
+      className="flex flex-col gap-2.5 rounded-[14px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-3.5 shadow-[0_2px_8px_rgba(59,42,30,0.03)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <ReceiptText className="h-4 w-4 text-[var(--urqr-primary)]" aria-hidden="true" />
-          <h2 className="font-[var(--urqr-font-display)] text-[13px] font-bold text-[var(--urqr-text)]">
+          <ReceiptText className="h-4 w-4 text-[#5C3D26]" aria-hidden="true" />
+          <h2 className="font-[var(--urqr-font-display)] text-[13.5px] font-bold text-[var(--urqr-text)]">
             {hasPreviousOrders ? "Complete Chair Bill" : "Bill Summary"}
           </h2>
         </div>
+        {estimatedWaitLabel ? (
+          <span
+            data-testid="cart-eta-row"
+            className="inline-flex items-center gap-1 rounded-full border border-[#E4D8C3] bg-[#FAF3E6] px-2.5 py-0.5 text-[11px] font-semibold text-[#5C3D26]"
+          >
+            <Clock className="h-3 w-3 text-[#8B5E3C]" aria-hidden="true" />
+            <span className="font-[var(--urqr-font-mono)] tabular-nums">{estimatedWaitLabel}</span>
+          </span>
+        ) : null}
       </div>
 
       {showCouponBox ? (
-        <div className="flex flex-col gap-2 rounded-[12px] border border-[#E7D8C5] bg-[#FAF4EB] p-2.5">
+        <div className="flex flex-col gap-2 rounded-[12px] border border-[#E4D8C3] bg-[#FAF6EE] p-2.5">
+          <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#3B2A1E]">
+            <Tag className="h-3.5 w-3.5 text-[#87451F]" aria-hidden="true" />
+            <span>Promo / Coupon</span>
+          </div>
           {appliedCoupon ? (
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-[#47733B]">
+            <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[#A7D7A2] bg-[#EEF6EC] px-2.5 py-1.5">
+              <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-[#2E7D32]">
                 <Tag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="truncate">
                   Coupon {appliedCoupon.code} applied (
@@ -122,13 +135,13 @@ export function StitchCartSummaryCard({
                   }}
                   placeholder="Enter promo code"
                   aria-label="Promo coupon code"
-                  className="min-w-0 flex-1 rounded-lg border border-[#DCCBB6] bg-white px-2.5 py-1.5 text-[12px] font-semibold uppercase text-[var(--urqr-text)] placeholder:normal-case placeholder:font-normal placeholder:text-[#9A8C80]"
+                  className="min-w-0 flex-1 rounded-[10px] border border-[#DCCBB6] bg-white px-2.5 py-1.5 text-[12px] font-semibold uppercase text-[var(--urqr-text)] placeholder:normal-case placeholder:font-normal placeholder:text-[#9A8C80]"
                 />
                 <button
                   type="button"
                   onClick={() => tryApplyCode(couponInput)}
                   disabled={!couponInput.trim()}
-                  className="shrink-0 cursor-pointer rounded-lg bg-[#87451F] px-3 py-1.5 text-[11.5px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
+                  className="shrink-0 cursor-pointer rounded-[10px] bg-[#5C3D26] px-3.5 py-1.5 text-[11.5px] font-bold text-white transition hover:bg-[#49301D] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   Apply
                 </button>
@@ -140,7 +153,7 @@ export function StitchCartSummaryCard({
                       key={c.code}
                       type="button"
                       onClick={() => tryApplyCode(c.code)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#DFCBB3] bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#6E3616] hover:bg-[#F5E8D5]"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-[10px] border border-[#E7D4BA] bg-[#FDF5E8] px-2.5 py-1 text-[10.5px] font-semibold text-[#6E3616] transition hover:bg-[#F5E8D5]"
                     >
                       <Tag className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                       <span>
@@ -252,28 +265,13 @@ export function StitchCartSummaryCard({
 
       <div className="my-0.5 border-t border-dashed border-[var(--urqr-border)]" />
 
-      {estimatedWaitLabel ? (
-        <div
-          data-testid="cart-eta-row"
-          className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] px-3 py-1.5 text-[12px]"
-        >
-          <span className="inline-flex items-center gap-1.5 font-medium text-[var(--urqr-text-muted)]">
-            <Clock className="h-3.5 w-3.5 text-[var(--urqr-primary)]" aria-hidden="true" />
-            <span>Est. Kitchen Prep</span>
-          </span>
-          <span className="font-[var(--urqr-font-mono)] font-semibold tabular-nums text-[var(--urqr-text)]">
-            {estimatedWaitLabel}
-          </span>
-        </div>
-      ) : null}
-
-      <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--urqr-success-border)]/80 bg-[var(--urqr-success-bg)]/65 px-3 py-2">
-        <span className="font-[var(--urqr-font-display)] text-[14px] font-bold text-[var(--urqr-text)]">
+      <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[#A7D7A2] bg-[#EEF6EC] px-3 py-2.5">
+        <span className="font-[var(--urqr-font-display)] text-[14px] font-bold text-[#2B1F17]">
           Total Payable
         </span>
         <span
           data-testid="cart-total"
-          className="font-[var(--urqr-font-mono)] text-[16px] font-bold tabular-nums text-[var(--urqr-primary-active)]"
+          className="font-[var(--urqr-font-mono)] text-[16px] font-extrabold tabular-nums text-[#2E7D32]"
         >
           {formatINR(combinedTotalPayablePaise)}
         </span>

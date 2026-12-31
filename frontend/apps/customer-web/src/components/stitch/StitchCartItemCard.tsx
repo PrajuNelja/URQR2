@@ -35,27 +35,27 @@ export function StitchCartItemCard({
   return (
     <li
       data-testid={`cart-item-${item.menuItemId}`}
-      className="flex items-center gap-3 rounded-[16px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-3"
+      className="flex items-start gap-3 rounded-[14px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-3 shadow-[0_2px_8px_rgba(59,42,30,0.03)] transition-all duration-150"
     >
       <StitchDishThumb
         name={item.name}
         veg={item.veg}
         size="sm"
         imageUrl={item.imageUrl}
-        className="h-12 w-12 shrink-0 rounded-[12px] border border-[var(--urqr-border)]"
+        className="h-12 w-12 shrink-0 rounded-[10px] border border-[var(--urqr-border)]"
       />
 
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <h2 className="truncate font-[var(--urqr-font-display)] text-[13px] font-bold leading-snug text-[var(--urqr-text)]">
+            <h2 className="truncate font-[var(--urqr-font-display)] text-[13.5px] font-bold leading-snug text-[var(--urqr-text)]">
               {item.name}
             </h2>
             <p className="mt-0.5 truncate text-[11px] text-[var(--urqr-text-muted)]">
               {metaParts.join(" · ")}
             </p>
             {item.promoBadge && breakdown.promoDiscountTotalPaise > 0 ? (
-              <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded-full bg-[#FDF1E4] px-2 py-0.5 text-[10px] font-bold text-[#87451F]">
+              <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded-full border border-[#E7D4BA] bg-[#FDF5E8] px-2 py-0.5 text-[10px] font-bold text-[#87451F]">
                 <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                 <span className="truncate">
                   {item.promoBadge} · Save {formatINR(breakdown.promoDiscountTotalPaise)}
@@ -96,11 +96,11 @@ export function StitchCartItemCard({
           </button>
         </div>
 
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-          <div className="inline-flex max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border border-[var(--urqr-success-border)]/70 bg-[var(--urqr-success-bg)]/55 px-2 py-0.5 font-[var(--urqr-font-mono)] text-[13px] font-bold tabular-nums text-[var(--urqr-primary-active)]">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-t border-dashed border-[var(--urqr-border)]/70 pt-2">
+          <div className="inline-flex max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap font-[var(--urqr-font-mono)] text-[13.5px] font-bold tabular-nums text-[#2E7D32]">
             <span>{formatINR(breakdown.netBeforeCouponPaise)}</span>
             {breakdown.promoDiscountTotalPaise > 0 ? (
-              <span className="text-[11px] font-normal line-through opacity-65">
+              <span className="text-[11px] font-normal text-[var(--urqr-text-muted)] line-through">
                 {formatINR(breakdown.grossPaise)}
               </span>
             ) : null}

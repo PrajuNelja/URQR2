@@ -63,23 +63,21 @@ export function CartPage() {
 
   const { data: menu, refetch: refetchMenu } = useQuery({
     queryKey: customerQueryKeys.menu(hotelCode, tableCode, qrToken),
-    queryFn: ({ signal }) =>
-      fetchPublicMenu(hotelCode, tableCode, {
+    queryFn: async ({ signal }) => {
+      const fetched = await fetchPublicMenu(hotelCode, tableCode, {
         signal,
         qrToken: qrToken ?? undefined,
-      }),
+      });
+      if (syncMenuItemPrices(fetched.items)) {
+        setPriceUpdatedNotice(true);
+      }
+      return fetched;
+    },
     enabled: Boolean(hotelCode && tableCode && isOnline),
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
     refetchInterval: 10_000,
   });
-
-  useEffect(() => {
-    if (menu) {
-      const adjusted = syncMenuItemPrices(menu.items);
-      if (adjusted) setPriceUpdatedNotice(true);
-    }
-  }, [menu, syncMenuItemPrices]);
 
   useEffect(() => {
     if (sessionCustomerName === null) {
@@ -121,11 +119,11 @@ export function CartPage() {
   const estimatedWaitLabel = useMemo(() => {
     if (!menu || menu.liveEtaEnabled === false || items.length === 0) return null;
     const byId = new Map(menu.items.map((entry) => [entry.id, entry]));
-    let maxMin = 0;
-    let maxMax = 0;
+    let maxEta = 0;
     for (const cartItem of items) {
       const menuItem = byId.get(cartItem.menuItemId);
-      if (!menuItem || menuItem.etaMinMinutes == null || menuItem.etaMaxMinutes == null) {
+      const baseEta = menuItem ? (menuItem.etaMaxMinutes ?? menuItem.etaMinMinutes) : null;
+      if (!menuItem || baseEta == null) {
         continue;
       }
       const qtyExtra =
@@ -133,19 +131,17 @@ export function CartPage() {
           ? Math.max(
               0,
               Math.round(
-                (menuItem.prepTimeMinutes ?? menuItem.etaMinMinutes) *
+                (menuItem.prepTimeMinutes ?? baseEta) *
                   (Math.min(2, 1 + 0.22 * Math.sqrt(cartItem.quantity - 1)) - 1),
               ),
             )
           : 0;
-      const itemMin = menuItem.etaMinMinutes + qtyExtra;
-      const itemMax = menuItem.etaMaxMinutes + qtyExtra;
-      if (itemMax > maxMax) {
-        maxMin = itemMin;
-        maxMax = itemMax;
+      const itemEta = baseEta + qtyExtra;
+      if (itemEta > maxEta) {
+        maxEta = itemEta;
       }
     }
-    return maxMax > 0 ? `~${maxMin}–${maxMax} min` : null;
+    return maxEta > 0 ? `${maxEta} min` : null;
   }, [items, menu]);
   const { activeOrders: activeTableOrders } = useActiveTableOrders(
     hotelCode,
@@ -455,7 +451,7 @@ export function CartPage() {
               <button
                 type="submit"
                 disabled={placeOrderMutation.isPending || !isOnline}
-                className="urqr-focus flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-[var(--urqr-primary)] px-4 py-3 text-[14px] font-semibold text-[var(--urqr-on-primary)] shadow-sm transition-colors hover:bg-[var(--urqr-primary-active)] disabled:cursor-not-allowed disabled:bg-[var(--urqr-disabled-bg)] disabled:text-[var(--urqr-disabled-text)]"
+                className="urqr-focus flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#5C3D26] px-4 py-3 text-[14px] font-bold text-white shadow-[0_6px_14px_rgba(92,61,38,0.22)] transition-all duration-150 hover:bg-[#49301D] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[var(--urqr-disabled-bg)] disabled:text-[var(--urqr-disabled-text)]"
               >
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>
