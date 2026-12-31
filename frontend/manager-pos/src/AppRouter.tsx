@@ -37,6 +37,9 @@ const LazyTablesPage = lazy(() => import("./pages/Table_Management/TablesTracker
 const LazyStaffManagementPage = lazy(
   () => import("./pages/Table_Management/Components/StaffManagement/StaffManagementPage"),
 );
+const LazyOffersManagementPage = lazy(
+  () => import("./pages/Table_Management/Components/Offers/OffersManagementPage"),
+);
 const LazyMessageInboxPage = lazy(
   () => import("./pages/Table_Management/Components/MessageInbox/MessageInboxPage"),
 );
@@ -380,6 +383,31 @@ const staffRoute = createRoute({
   },
 });
 
+const offerRoute = createRoute({
+  getParentRoute: () => posRoute,
+  path: "offer",
+  component: () => (
+    <Suspense fallback={<div role="status" aria-busy="true" className="p-6 text-sm text-text-secondary">Loading offers...</div>}>
+      <LazyOffersManagementPage />
+    </Suspense>
+  ),
+  errorComponent: ({ error, reset }) => (
+    <RouteErrorFallback error={error} reset={reset} title="Offers & Combos Error" />
+  ),
+  beforeLoad: ({ location }) => {
+    const auth = useAuthStore.getState();
+    if (!auth.isAuthenticated()) {
+      throw redirect({
+        to: "/login",
+        search: { redirect: location.href },
+      });
+    }
+    if (!isManagerRole(auth.user?.role)) {
+      throw redirect({ to: getDefaultRouteForRole(auth.user?.role) });
+    }
+  },
+});
+
 const messagesRoute = createRoute({
   getParentRoute: () => posRoute,
   path: "messages",
@@ -512,7 +540,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   legacyDashboardRoute,
-  posRoute.addChildren([billingRoute, dashboardRoute, menuRoute, tablesRoute, staffRoute, messagesRoute]),
+  posRoute.addChildren([billingRoute, dashboardRoute, menuRoute, offerRoute, tablesRoute, staffRoute, messagesRoute]),
   kitchenLayoutRoute.addChildren([kitchenRoute]),
   waiterRoute,
   waiterMobileRoute,

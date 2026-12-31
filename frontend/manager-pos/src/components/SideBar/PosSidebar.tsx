@@ -1,7 +1,7 @@
 // src/components/SideBar/PosSidebar.tsx
 import "../../styles/PosNavigation.css";
 import { useEffect, useState } from "react";
-import { Armchair, ChefHat, Users, Utensils, UtensilsCrossed } from "lucide-react";
+import { Armchair, ChefHat, Tag, Users, Utensils, UtensilsCrossed } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { PosIcon } from "../Icons/PosIcon";
@@ -190,6 +190,19 @@ export function PosSidebar({
             >
               <UtensilsCrossed size={19} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
               <span>Menu</span>
+            </Link>
+          )}
+          {canAccessManagerPos && (
+            <Link
+              className="dashboard-nav-link"
+              to={"/pos/offer" as "/pos/billing"}
+              aria-label="Offers"
+              title="Offers"
+              activeProps={{ className: "dashboard-nav-link dashboard-nav-link--active", "aria-current": "page" }}
+              activeOptions={{ exact: true, includeSearch: false }}
+            >
+              <Tag size={19} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
+              <span>Offers</span>
             </Link>
           )}
           {canAccessManagerPos && (
