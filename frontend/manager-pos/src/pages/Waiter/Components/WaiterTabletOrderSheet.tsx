@@ -100,12 +100,9 @@ export function WaiterOrderSheet({
     tableOrdersQuery.isSuccess,
   ]);
 
-  const [showPaidSplitPanel, setShowPaidSplitPanel] = useState(false);
-
   const tableCodeKey = table?.tableCode ?? "";
-  useEffect(() => {
-    setShowPaidSplitPanel(false);
-  }, [tableCodeKey]);
+  const [paidSplitPanelForKey, setPaidSplitPanelForKey] = useState<string | null>(null);
+  const showPaidSplitPanel = Boolean(tableCodeKey) && paidSplitPanelForKey === tableCodeKey;
 
   const isSplitCashCall = Boolean(
     activeCall?.message && /\bSplit\s+Share\b/i.test(activeCall.message),
@@ -425,7 +422,11 @@ export function WaiterOrderSheet({
                       <button
                         type="button"
                         data-testid="waiter-view-split-status-btn"
-                        onClick={() => setShowPaidSplitPanel((prev) => !prev)}
+                        onClick={() =>
+                          setPaidSplitPanelForKey((prev) =>
+                            prev === tableCodeKey ? null : tableCodeKey,
+                          )
+                        }
                         className="shrink-0 min-h-[40px] lg:min-h-[46px] xl:min-h-[48px] 2xl:min-h-[52px] px-3 py-2 rounded-xl border border-[#DFCBB3] bg-[#FAF3E6] hover:bg-[#F5ECE4] text-[#8A5634] text-xs lg:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <Users size={15} aria-hidden="true" />

@@ -225,11 +225,8 @@ export function WaiterMobileOrderDetails({
 
   const chairKey = chair.tableCode;
   const noticeIdsKey = chairCancellations.map((c) => c.orderId).join("|");
-  const [showPaidSplitPanel, setShowPaidSplitPanel] = useState(false);
-
-  useEffect(() => {
-    setShowPaidSplitPanel(false);
-  }, [chairKey]);
+  const [paidSplitPanelForKey, setPaidSplitPanelForKey] = useState<string | null>(null);
+  const showPaidSplitPanel = paidSplitPanelForKey === chairKey;
 
   // Waiter reads the chair cancellation notice once: auto-clear after viewing for 8s.
   useEffect(() => {
@@ -518,7 +515,9 @@ export function WaiterMobileOrderDetails({
                 <button
                   type="button"
                   data-testid="waiter-mobile-view-split-btn"
-                  onClick={() => setShowPaidSplitPanel((prev) => !prev)}
+                  onClick={() =>
+                    setPaidSplitPanelForKey((prev) => (prev === chairKey ? null : chairKey))
+                  }
                   className="inline-flex min-h-[48px] items-center justify-center gap-1 rounded-xl border border-[#DFCBB3] bg-[#FAF3E6] px-2.5 py-3 text-xs font-extrabold text-[#8A5634] cursor-pointer whitespace-nowrap"
                 >
                   <Users size={15} aria-hidden="true" />
