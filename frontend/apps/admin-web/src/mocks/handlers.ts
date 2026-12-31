@@ -62,6 +62,8 @@ function createInitialMockState(): MockState {
         activeChairCount: 12,
         hotelGroupId: "HG-1",
         todayOrderCount: 48,
+        liveEtaEnabled: true,
+        etaTimingMode: "STATION_WISE",
         dayCutoff: "04:00:00",
         settings: {
           hotelId: "HTLGRA0001",
@@ -72,6 +74,8 @@ function createInitialMockState(): MockState {
           receiptFooter: "Thank you for dining with us!",
           selfCheckoutEnabled: true,
           payAtCounterEnabled: true,
+          liveEtaEnabled: true,
+          etaTimingMode: "STATION_WISE",
         },
       },
       {
@@ -83,6 +87,8 @@ function createInitialMockState(): MockState {
         createdAt: "2026-11-28T09:15:00Z",
         activeChairCount: 8,
         todayOrderCount: 21,
+        liveEtaEnabled: true,
+        etaTimingMode: "STATION_WISE",
         dayCutoff: "03:00:00",
         settings: {
           hotelId: "HTLORA0002",
@@ -93,6 +99,8 @@ function createInitialMockState(): MockState {
           receiptFooter: "Visit again soon.",
           selfCheckoutEnabled: false,
           payAtCounterEnabled: true,
+          liveEtaEnabled: true,
+          etaTimingMode: "STATION_WISE",
         },
       },
     ],
@@ -566,6 +574,8 @@ export const adminMockHandlers = [
         createdAt: hotel.createdAt,
         activeChairCount: hotel.activeChairCount,
         todayOrderCount: hotel.todayOrderCount,
+        liveEtaEnabled: hotel.liveEtaEnabled ?? true,
+        etaTimingMode: hotel.etaTimingMode ?? "STATION_WISE",
       })),
       totalPages: 1,
       totalElements: filtered.length,
@@ -600,6 +610,8 @@ export const adminMockHandlers = [
       createdAt: nowIso,
       activeChairCount: 0,
       todayOrderCount: 0,
+      liveEtaEnabled: true,
+      etaTimingMode: "STATION_WISE",
       dayCutoff: "04:00:00",
       settings: {
         hotelId,
@@ -610,6 +622,8 @@ export const adminMockHandlers = [
         receiptFooter: "Thank you for visiting!",
         selfCheckoutEnabled: false,
         payAtCounterEnabled: true,
+        liveEtaEnabled: true,
+        etaTimingMode: "STATION_WISE",
       },
     });
     db.audit.unshift({
@@ -701,6 +715,8 @@ export const adminMockHandlers = [
       createdAt: nowIso,
       activeChairCount: 0,
       todayOrderCount: 0,
+      liveEtaEnabled: true,
+      etaTimingMode: "STATION_WISE",
       dayCutoff: "04:00:00",
       hotelGroupId: groupId,
       settings: {
@@ -710,6 +726,8 @@ export const adminMockHandlers = [
         receiptFooter: "Thank you for visiting!",
         selfCheckoutEnabled: false,
         payAtCounterEnabled: true,
+        liveEtaEnabled: true,
+        etaTimingMode: "STATION_WISE",
       },
     });
     const group = db.hotelGroups.find((candidate) => candidate.id === groupId);
@@ -1638,6 +1656,30 @@ export const adminMockHandlers = [
       ],
     });
   }),
+
+  http.put(
+    "*/api/v1/platform/hotels/:hotelId/eta-config",
+    async ({ params, request }) => {
+      const body = (await request.json()) as {
+        liveEtaEnabled?: boolean;
+        etaTimingMode?: "STATION_WISE" | "ITEM_WISE";
+      };
+      const hotel = db.hotels.find((h) => h.hotelId === String(params.hotelId));
+      const nextLive = body.liveEtaEnabled ?? hotel?.liveEtaEnabled ?? true;
+      const nextMode = body.etaTimingMode ?? hotel?.etaTimingMode ?? "STATION_WISE";
+      if (hotel) {
+        hotel.liveEtaEnabled = nextLive;
+        hotel.etaTimingMode = nextMode;
+        hotel.settings.liveEtaEnabled = nextLive;
+        hotel.settings.etaTimingMode = nextMode;
+      }
+      return HttpResponse.json({
+        hotelId: String(params.hotelId),
+        liveEtaEnabled: nextLive,
+        etaTimingMode: nextMode,
+      });
+    },
+  ),
 
   http.put(
     "*/api/v1/platform/hotels/:hotelId/package",

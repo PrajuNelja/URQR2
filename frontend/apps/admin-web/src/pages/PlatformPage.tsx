@@ -30,8 +30,10 @@ import {
   togglePlatformHotelStatus,
   unlinkHotelFromGroup,
   updateGroupPropertyAdminStatus,
+  updatePlatformHotelEtaConfig,
   updatePlatformHotelGroupStatus,
   type CreateWizardHotelResponse,
+  type EtaTimingMode,
   type PlatformHotelSummary,
   type PropertyAdminItem,
 } from "../lib/adminApi";
@@ -230,6 +232,23 @@ export function PlatformPage() {
   const toggleStatusMutation = useMutation({
     mutationFn: ({ hotelId, active }: { hotelId: string; active: boolean }) =>
       togglePlatformHotelStatus(hotelId, active),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["admin", "platform", "hotels"],
+      });
+    },
+  });
+
+  const etaConfigMutation = useMutation({
+    mutationFn: ({
+      hotelId,
+      liveEtaEnabled,
+      etaTimingMode,
+    }: {
+      hotelId: string;
+      liveEtaEnabled?: boolean;
+      etaTimingMode?: EtaTimingMode;
+    }) => updatePlatformHotelEtaConfig(hotelId, { liveEtaEnabled, etaTimingMode }),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: ["admin", "platform", "hotels"],
@@ -767,6 +786,7 @@ export function PlatformPage() {
                 <th className="px-4 py-3">{ADMIN_COPY.platform.hotel}</th>
                 <th className="px-4 py-3">{ADMIN_COPY.platform.currencyTimezone}</th>
                 <th className="px-4 py-3">{ADMIN_COPY.platform.tablesOrders}</th>
+                <th className="px-4 py-3">Live ETA Permission</th>
                 <th className="px-4 py-3">{ADMIN_COPY.platform.status}</th>
                 <th className="px-4 py-3 text-right">{ADMIN_COPY.platform.actions}</th>
               </tr>
@@ -797,6 +817,46 @@ export function PlatformPage() {
                     </td>
                     <td className="px-4 py-3 text-xs font-mono">
                       {hotel.activeChairCount} chairs · {hotel.todayOrderCount} orders
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid={`toggle-live-eta-${hotel.hotelId}`}
+                          disabled={etaConfigMutation.isPending}
+                          onClick={() =>
+                            etaConfigMutation.mutate({
+                              hotelId: hotel.hotelId,
+                              liveEtaEnabled: !hotel.liveEtaEnabled,
+                              etaTimingMode: hotel.etaTimingMode,
+                            })
+                          }
+                          className={`h-7 px-2 rounded-lg text-[11px] font-bold border whitespace-nowrap cursor-pointer ${
+                            hotel.liveEtaEnabled
+                              ? "border-[var(--urqr-success)]/30 bg-[var(--urqr-success-bg)] text-[var(--urqr-success)]"
+                              : "border-[var(--urqr-border)] bg-white text-[var(--urqr-text-muted)]"
+                          }`}
+                        >
+                          {hotel.liveEtaEnabled ? "ETA ON" : "ETA OFF"}
+                        </button>
+                        <select
+                          aria-label={`ETA timing mode for ${hotel.name}`}
+                          data-testid={`eta-mode-select-${hotel.hotelId}`}
+                          disabled={etaConfigMutation.isPending || !hotel.liveEtaEnabled}
+                          value={hotel.etaTimingMode}
+                          onChange={(e) =>
+                            etaConfigMutation.mutate({
+                              hotelId: hotel.hotelId,
+                              liveEtaEnabled: hotel.liveEtaEnabled,
+                              etaTimingMode: e.target.value as EtaTimingMode,
+                            })
+                          }
+                          className="h-7 rounded-lg border border-[var(--urqr-border-strong)] bg-white px-2 text-[11px] font-semibold text-[var(--urqr-text)] disabled:opacity-50 cursor-pointer"
+                        >
+                          <option value="STATION_WISE">Station-Wise</option>
+                          <option value="ITEM_WISE">Item-Wise</option>
+                        </select>
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <span
@@ -871,7 +931,7 @@ export function PlatformPage() {
               {hotels.length === 0 && (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="px-4 py-8 text-center text-xs text-[var(--urqr-text-muted)]"
                   >
                     {hotelsQuery.isPending

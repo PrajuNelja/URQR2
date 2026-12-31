@@ -48,6 +48,8 @@ export const PlatformHotelSummarySchema = z.object({
   createdAt: z.string().min(1),
   activeChairCount: z.number().int().nonnegative(),
   todayOrderCount: z.number().int().nonnegative(),
+  liveEtaEnabled: z.boolean().optional().default(true),
+  etaTimingMode: z.enum(["STATION_WISE", "ITEM_WISE"]).optional().default("STATION_WISE"),
 });
 export type PlatformHotelSummary = z.infer<typeof PlatformHotelSummarySchema>;
 
@@ -117,6 +119,8 @@ export const BackendHotelSettingsSchema = z.object({
   receiptFooter: z.string().nullable().optional(),
   selfCheckoutEnabled: z.boolean(),
   payAtCounterEnabled: z.boolean(),
+  liveEtaEnabled: z.boolean().optional().default(true),
+  etaTimingMode: z.enum(["STATION_WISE", "ITEM_WISE"]).optional().default("STATION_WISE"),
 });
 export type BackendHotelSettings = z.infer<typeof BackendHotelSettingsSchema>;
 
@@ -1576,6 +1580,32 @@ export async function fetchPlatformHotelPackage(
     `/platform/hotels/${encodeURIComponent(hotelId)}/package`,
   );
   return HotelPackageStateSchema.parse(res.data);
+}
+
+export const EtaTimingModeSchema = z.enum(["STATION_WISE", "ITEM_WISE"]);
+export type EtaTimingMode = z.infer<typeof EtaTimingModeSchema>;
+
+export const HotelEtaPermissionStateSchema = z.object({
+  hotelId: z.string().min(1),
+  liveEtaEnabled: z.boolean(),
+  etaTimingMode: EtaTimingModeSchema,
+});
+export type HotelEtaPermissionState = z.infer<
+  typeof HotelEtaPermissionStateSchema
+>;
+
+export async function updatePlatformHotelEtaConfig(
+  hotelId: string,
+  payload: {
+    liveEtaEnabled?: boolean;
+    etaTimingMode?: EtaTimingMode;
+  },
+): Promise<HotelEtaPermissionState> {
+  const res = await apiClient.put<unknown>(
+    `/platform/hotels/${encodeURIComponent(hotelId)}/eta-config`,
+    payload,
+  );
+  return HotelEtaPermissionStateSchema.parse(res.data);
 }
 
 export async function updatePlatformHotelPackage(
