@@ -8,13 +8,10 @@ import {
   getHotelSettings,
   updateHotelSettings,
   type HotelSettings,
-  type PromoScheduleConfig,
   type StationEtaSetting,
 } from "../../../../lib/hotelSettingsApi";
 import { POS_CATALOG_QUERY_KEY } from "../../../../queryClient";
 import { POS_MENU_ITEMS_KEY } from "../../Hooks/useCatalogSync";
-import { fetchAllItems, fetchCategories } from "../Billing/catalogApi";
-import { PromoSettingsSection } from "./PromoSettingsSection";
 
 const DEFAULT_STATION_ETA_CONFIG: Record<string, StationEtaSetting> = {
   HOT_KITCHEN: { defaultPrepMinutes: 15, concurrency: 2 },
@@ -160,30 +157,8 @@ function HotelSettingsForm({
   const [splitBillEnabled, setSplitBillEnabled] = useState(
     initialData?.splitBillEnabled ?? true,
   );
-  const [liveEtaEnabled, setLiveEtaEnabled] = useState(
-    initialData?.liveEtaEnabled ?? true,
-  );
-  const [combosHappyHourEnabled, setCombosHappyHourEnabled] = useState(
-    initialData?.combosHappyHourEnabled ?? true,
-  );
-  const [promoRules, setPromoRules] = useState<PromoScheduleConfig>(() => ({
-    happyHours: initialData?.promoRules?.happyHours ?? [],
-    scheduledMenus: initialData?.promoRules?.scheduledMenus ?? [],
-    combos: initialData?.promoRules?.combos ?? [],
-    coupons: initialData?.promoRules?.coupons ?? [],
-  }));
-  const categoriesQuery = useQuery({
-    queryKey: ["pos", "settings-categories", hotelId],
-    queryFn: () => fetchCategories(true),
-    enabled: Boolean(hotelId),
-    staleTime: 60_000,
-  });
-  const itemsQuery = useQuery({
-    queryKey: ["pos", "settings-items", hotelId],
-    queryFn: () => fetchAllItems(),
-    enabled: Boolean(hotelId),
-    staleTime: 60_000,
-  });
+  const liveEtaEnabled = initialData?.liveEtaEnabled ?? true;
+  const etaTimingMode = initialData?.etaTimingMode ?? "STATION_WISE";
   const [stationEtaDraft, setStationEtaDraft] = useState<
     Record<string, { defaultPrepMinutes: string; concurrency: string }>
   >(() => {
@@ -250,10 +225,7 @@ function HotelSettingsForm({
         selfCheckoutEnabled,
         payAtCounterEnabled,
         splitBillEnabled,
-        liveEtaEnabled,
         etaStationDefaults: normalizedStations,
-        combosHappyHourEnabled,
-        promoRules,
         applyToAllItems,
       });
     },
@@ -530,21 +502,31 @@ function HotelSettingsForm({
                     Live Order ETA &amp; Kitchen Stations
                   </h2>
                   <p className="text-[12px] text-[#7A6A5A]">
-                    Configure default prep times and parallel cooks per station for live guest wait estimates.
+                    Configure station prep times and parallel cooks per station for live guest wait estimates. Permission &amp; timing mode are controlled by Platform Admin.
                   </p>
                 </div>
               </div>
 
-              <label className="inline-flex items-center gap-[8px] text-[13px] font-semibold text-[#3B2A1E] cursor-pointer">
-                <input
-                  type="checkbox"
-                  data-testid="live-eta-enabled-checkbox"
-                  checked={liveEtaEnabled}
-                  onChange={(e) => setLiveEtaEnabled(e.target.checked)}
-                  className="h-[16px] w-[16px] shrink-0 accent-[#5C3D26] cursor-pointer"
-                />
-                <span>Enable Live Guest ETA</span>
-              </label>
+              <div className="flex flex-wrap items-center gap-[8px]">
+                <span
+                  data-testid="live-eta-permission-badge"
+                  className={`inline-flex items-center px-3 py-1 rounded-full text-[11.5px] font-bold border ${
+                    liveEtaEnabled
+                      ? "border-[#CBE3D1] bg-[#EEF7F0] text-[#2A7B46]"
+                      : "border-[#E4D8C3] bg-[#FAF3E6] text-[#7A6A5A]"
+                  }`}
+                >
+                  {liveEtaEnabled ? "Live Guest ETA: Enabled" : "Live Guest ETA: Disabled"}
+                </span>
+                <span
+                  data-testid="eta-timing-mode-badge"
+                  className="inline-flex items-center px-3 py-1 rounded-full text-[11.5px] font-bold border border-[#E4D8C3] bg-[#FAF3E6] text-[#5C3D26]"
+                >
+                  {etaTimingMode === "ITEM_WISE"
+                    ? "Mode: Item-Wise (Exact Dish Time)"
+                    : "Mode: Station-Wise (Per Station)"}
+                </span>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-[12px]">
@@ -623,15 +605,6 @@ function HotelSettingsForm({
               ))}
             </div>
           </section>
-
-          <PromoSettingsSection
-            combosHappyHourEnabled={combosHappyHourEnabled}
-            onToggleEnabled={setCombosHappyHourEnabled}
-            promoRules={promoRules}
-            onChangePromoRules={setPromoRules}
-            categories={categoriesQuery.data ?? []}
-            items={itemsQuery.data ?? []}
-          />
 
           <div className="flex justify-end pt-[4px]">
             <button

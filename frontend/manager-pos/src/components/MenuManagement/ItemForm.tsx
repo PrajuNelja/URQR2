@@ -38,6 +38,10 @@ export interface ItemFormProps {
   isOpen?: boolean;
   /** Optional external pending flag. */
   isSubmitting?: boolean;
+  /** ETA timing mode granted by Platform Admin (Station-Wise disables per-item overrides). */
+  etaTimingMode?: "STATION_WISE" | "ITEM_WISE";
+  /** Station prep time defaults for displaying active station time in Station-Wise mode. */
+  stationEtaDefaults?: Record<string, { defaultPrepMinutes: number; concurrency?: number }>;
   /** Layout variant: 'reference' matches the compact HTML modal (image, name, category, price). */
   variant?: "default" | "reference";
   className?: string;
@@ -202,6 +206,8 @@ export function ItemForm({
   onCancel,
   isOpen,
   isSubmitting: externalSubmitting = false,
+  etaTimingMode = "STATION_WISE",
+  stationEtaDefaults,
   variant = "default",
   className = "",
 }: ItemFormProps) {
@@ -1125,31 +1131,61 @@ export function ItemForm({
           selectClassName: "!rounded-xl !border-[#E4D8C3] dark:!border-[#8B5E3C]",
         })}
 
-        <InputField
-          label="Prep Time (min)"
-          name="prepTimeMinutes"
-          type="text"
-          inputMode="numeric"
-          maxLength={3}
-          fieldSize="sm"
-          value={prepTimeMinutes}
-          onFocus={() => clearZeroOnFocus(prepTimeMinutes, setPrepTimeMinutes)}
-          onChange={(e) => {
-            const val = e.target.value;
-            if (val !== "" && !/^\d{0,3}$/.test(val)) return;
-            setPrepTimeMinutes(val);
-            if (fieldErrors.prepTimeMinutes) {
-              setFieldErrors((prev) => ({
-                ...prev,
-                prepTimeMinutes: undefined,
-              }));
-            }
-          }}
-          placeholder="Station default"
-          className="font-mono !rounded-xl !border-[#E4D8C3] dark:!border-[#8B5E3C]"
-          error={fieldErrors.prepTimeMinutes}
-          disabled={isPending}
-        />
+        {etaTimingMode === "ITEM_WISE" ? (
+          <InputField
+            label="Prep Time (min)"
+            name="prepTimeMinutes"
+            type="text"
+            inputMode="numeric"
+            maxLength={3}
+            fieldSize="sm"
+            value={prepTimeMinutes}
+            onFocus={() => clearZeroOnFocus(prepTimeMinutes, setPrepTimeMinutes)}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val !== "" && !/^\d{0,3}$/.test(val)) return;
+              setPrepTimeMinutes(val);
+              if (fieldErrors.prepTimeMinutes) {
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  prepTimeMinutes: undefined,
+                }));
+              }
+            }}
+            placeholder="Station default"
+            className="font-mono !rounded-xl !border-[#E4D8C3] dark:!border-[#8B5E3C]"
+            error={fieldErrors.prepTimeMinutes}
+            disabled={isPending}
+          />
+        ) : (
+          <div className="flex flex-col gap-[6px]">
+            <span className="text-[12px] font-semibold text-[#5C3D26] dark:text-[#E7D8C5]">
+              Prep Time (Station-Wise)
+            </span>
+            <div
+              data-testid="station-wise-prep-notice"
+              className="min-h-[38px] rounded-xl border border-[#E4D8C3] bg-[#FAF3E6]/70 px-3 py-2 text-[12px] text-[#5C3D26]"
+            >
+              Uses station timing:{" "}
+              <strong>
+                {(() => {
+                  const norm = (kitchenStation || "ALL")
+                    .trim()
+                    .replace(/[-\s]+/g, "_")
+                    .toUpperCase();
+                  const configured =
+                    stationEtaDefaults?.[norm]?.defaultPrepMinutes ??
+                    stationEtaDefaults?.ALL?.defaultPrepMinutes;
+                  if (configured) return `${configured} min`;
+                  if (norm === "BEVERAGES") return "5 min";
+                  if (norm === "GRILL") return "14 min";
+                  if (norm === "DESSERTS") return "8 min";
+                  return "15 min";
+                })()}
+              </strong>
+            </div>
+          </div>
+        )}
       </div>
 
       {addonsSection}

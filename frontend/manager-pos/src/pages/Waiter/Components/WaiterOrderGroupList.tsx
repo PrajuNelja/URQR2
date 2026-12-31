@@ -106,26 +106,18 @@ export function WaiterOrderGroupList({
                     Late
                   </span>
                 ) : (() => {
-                  const etaMax = Math.max(
+                  const etaMinutes = Math.max(
                     0,
                     ...group.tickets.map((t) =>
                       t.kitchenStatus === "QUEUED" || t.kitchenStatus === "PREPARING"
-                        ? (t.etaMaxMinutes ?? 0)
+                        ? (t.etaMaxMinutes ?? t.etaMinMinutes ?? 0)
                         : 0,
                     ),
                   );
-                  const etaMin = Math.max(
-                    0,
-                    ...group.tickets.map((t) =>
-                      t.kitchenStatus === "QUEUED" || t.kitchenStatus === "PREPARING"
-                        ? (t.etaMinMinutes ?? 0)
-                        : 0,
-                    ),
-                  );
-                  if (etaMax <= 0) return null;
+                  if (etaMinutes <= 0) return null;
                   return (
                     <span className="px-1.5 py-0.5 rounded-full bg-[#FAF3E6] border border-[#E6DEC8] text-[10px] font-bold text-[#78695B] whitespace-nowrap">
-                      ~{etaMin}–{etaMax}m
+                      {etaMinutes} min
                     </span>
                   );
                 })()}
