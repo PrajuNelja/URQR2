@@ -123,3 +123,25 @@ export function compareOrdersChronologically(
   );
   return numCmp !== 0 ? numCmp : a.orderId.localeCompare(b.orderId);
 }
+
+/**
+ * Formats a Happy Hour end ISO timestamp as a human-friendly countdown + local time
+ * (e.g. "Ends in 25m · 7:00 PM" or "Ends 7:00 PM").
+ */
+export function formatHappyHourEndsAt(
+  iso?: string | null,
+  nowMs: number = Date.now(),
+): string | null {
+  if (!iso?.trim()) return null;
+  const endMs = Date.parse(iso);
+  if (!Number.isFinite(endMs)) return null;
+  const diffMinutes = Math.max(0, Math.ceil((endMs - nowMs) / 60_000));
+  const localTime = new Date(endMs).toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+  if (diffMinutes <= 0) return "Ending now";
+  if (diffMinutes < 60) return `Ends in ${diffMinutes}m (${localTime})`;
+  return `Ends ${localTime}`;
+}

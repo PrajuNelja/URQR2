@@ -100,12 +100,49 @@ describe("customer cartStore and money math", () => {
     const totals = computeCartTotals(useCartStore.getState().items);
     expect(totals).toEqual({
       itemCount: 3,
+      grossSubtotalPaise: 46500,
+      promoDiscountPaise: 0,
+      couponDiscountPaise: 0,
+      discountPaise: 0,
       subtotalPaise: 46500,
       cgstPaise: 1810,
       sgstPaise: 1810,
       taxPaise: 3620,
       totalPaise: 50120,
     });
+  });
+
+  it("caps maxPromoQtyPerOrder across multiple split cart lines for the same item", () => {
+    const store = useCartStore.getState();
+    const happyDrink: PublicMenuItem = {
+      ...dosa,
+      id: "MENU-HH",
+      name: "Evening Mojito",
+      pricePaise: 10000,
+      cgstRate: 9,
+      sgstRate: 9,
+      promo: {
+        promoApplied: true,
+        promoSource: "HAPPY_HOUR",
+        promoBadge: "Happy Hour · 25% Off",
+        basePricePaise: 10000,
+        effectiveUnitPricePaise: 7500,
+        promoSavingsPaise: 2500,
+        maxPromoQtyPerOrder: 1,
+        scheduleStatus: "ACTIVE",
+        orderable: true,
+        isCombo: false,
+        comboComponents: [],
+        comboChoiceGroups: [],
+      },
+    };
+    store.addItem(happyDrink, { quantity: 1, notes: "No ice" });
+    store.addItem(happyDrink, { quantity: 1, notes: "Extra mint" });
+
+    const totals = computeCartTotals(useCartStore.getState().items);
+    expect(totals.grossSubtotalPaise).toBe(20000);
+    expect(totals.promoDiscountPaise).toBe(2500);
+    expect(totals.subtotalPaise).toBe(17500);
   });
 
   it("clears cart when table context changes to another hotel or table", () => {
@@ -137,6 +174,7 @@ describe("customer cartStore and money math", () => {
           menuItemId: "MENU-DOSA",
           quantity: 2,
           notes: "No onion",
+          expectedUnitPricePaise: 14000,
         },
       ],
       customerName: "Vennela",

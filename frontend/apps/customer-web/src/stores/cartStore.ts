@@ -238,7 +238,10 @@ export function buildCartLineKey(
     : `${menuItemId}::${normalizedNotes}::${normalizedAddons}`;
 }
 
-export function computeCartLineBreakdown(item: CustomerCartItem) {
+export function computeCartLineBreakdown(
+  item: CustomerCartItem,
+  remainingPromoCap?: number,
+) {
   const qty = Math.max(1, item.quantity);
   const addonPaise = Math.max(0, item.addonPricePaise ?? 0);
   const upgradePaise = Math.max(0, item.comboUpgradePaise ?? 0);
@@ -248,12 +251,18 @@ export function computeCartLineBreakdown(item: CustomerCartItem) {
       ? item.baseUnitPricePaise
       : item.unitPricePaise + promoSavings - addonPaise - upgradePaise;
   const fullUnitPaise = Math.max(0, baseUnitPaise + addonPaise + upgradePaise);
+  const effectiveCap =
+    remainingPromoCap !== undefined
+      ? Math.max(0, remainingPromoCap)
+      : item.maxPromoQtyPerOrder != null
+        ? Math.max(1, item.maxPromoQtyPerOrder)
+        : qty;
   const promoUnits =
-    promoSavings > 0 && item.maxPromoQtyPerOrder != null
-      ? Math.min(qty, Math.max(1, item.maxPromoQtyPerOrder))
-      : promoSavings > 0
-        ? qty
-        : 0;
+    promoSavings > 0
+      ? item.maxPromoQtyPerOrder != null || remainingPromoCap !== undefined
+        ? Math.min(qty, effectiveCap)
+        : qty
+      : 0;
   const grossPaise = fullUnitPaise * qty;
   const promoDiscountTotalPaise = Math.min(grossPaise, promoSavings * promoUnits);
   const netBeforeCouponPaise = Math.max(0, grossPaise - promoDiscountTotalPaise);
@@ -284,10 +293,21 @@ export function computeCartTotals(
   let netBeforeCouponSum = 0;
   let eligibleBaseSum = 0;
 
+  const remainingPromoByItem = new Map<string, number>();
   const lines = items
     .filter((item) => Number.isSafeInteger(item.quantity) && item.quantity > 0)
     .map((item) => {
-      const breakdown = computeCartLineBreakdown(item);
+      let itemCap: number | undefined;
+      if (item.maxPromoQtyPerOrder != null) {
+        const cap = Math.max(1, item.maxPromoQtyPerOrder);
+        const avail = remainingPromoByItem.get(item.menuItemId) ?? cap;
+        itemCap = avail;
+        remainingPromoByItem.set(
+          item.menuItemId,
+          Math.max(0, avail - Math.min(item.quantity, avail)),
+        );
+      }
+      const breakdown = computeCartLineBreakdown(item, itemCap);
       itemCount += item.quantity;
       grossSubtotalPaise += breakdown.grossPaise;
       promoDiscountPaise += breakdown.promoDiscountTotalPaise;
