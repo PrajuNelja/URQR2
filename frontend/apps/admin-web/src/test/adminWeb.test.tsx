@@ -1203,4 +1203,32 @@ describe("V3: 5-Layer Master Admin Panel (admin-web + MSW)", () => {
       expect(screen.getByTestId("audit-row-PAUD-1")).toBeTruthy();
     });
   });
+
+  it("allows Platform Admin to govern Feature 4 Multilingual and Feature 5 Loyalty/WhatsApp/Details Mode", async () => {
+    useAdminAuthStore.getState().setAuth({
+      accessToken: "plat-jwt",
+      role: "PLATFORM_ADMIN",
+      username: "platform-admin@neljatech.in",
+      hotelId: "HTLGRA0001",
+    });
+
+    renderAtRoute("/platform", queryClient);
+    await waitFor(() => {
+      expect(screen.getByTestId("toggle-multilingual-HTLGRA0001")).toHaveTextContent("Lang ON");
+    });
+
+    fireEvent.click(screen.getByTestId("toggle-multilingual-HTLGRA0001"));
+    await waitFor(() => {
+      expect(screen.getByTestId("toggle-multilingual-HTLGRA0001")).toHaveTextContent("Lang OFF");
+    });
+
+    fireEvent.change(screen.getByTestId("loyalty-mode-select-HTLGRA0001"), {
+      target: { value: "NO_DETAILS_ANONYMOUS" },
+    });
+    await waitFor(() => {
+      expect(
+        (screen.getByTestId("loyalty-mode-select-HTLGRA0001") as HTMLSelectElement).value,
+      ).toBe("NO_DETAILS_ANONYMOUS");
+    });
+  });
 });

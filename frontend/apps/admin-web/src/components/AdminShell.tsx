@@ -360,9 +360,9 @@ function getUserInitials(value: string): string {
       <main className="flex-1 min-w-0 lg:h-screen lg:min-h-0 overflow-x-hidden lg:overflow-y-auto no-scrollbar">
         <div
           data-testid="active-hotel-context-bar"
-          className="sticky top-0 z-30 no-print border-b border-(--urqr-border) bg-(--urqr-surface)/95 backdrop-blur-xs px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap md:flex-nowrap items-center justify-between gap-3"
+          className="sticky top-0 z-30 no-print border-b border-(--urqr-border) bg-(--urqr-surface)/95 backdrop-blur-xs px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5 sm:gap-3"
         >
-          <div className="flex items-center gap-3 min-w-0 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1 lg:flex-initial lg:max-w-[44%]">
             {sidebarCollapsed && (
               <div className="hidden lg:flex items-center gap-2 pr-3 border-r border-(--urqr-border) shrink-0">
                 <div className="h-7 w-7 shrink-0 rounded-md bg-(--urqr-primary) text-white flex items-center justify-center shadow-xs">
@@ -455,7 +455,7 @@ function getUserInitials(value: string): string {
                     setHotelMenuOpen((open) => !open);
                     setHotelFilter("");
                   }}
-                  className={`h-9 max-w-[210px] rounded-lg border border-(--urqr-border-strong) bg-white px-2.5 text-xs font-semibold inline-flex items-center justify-between gap-2 cursor-pointer hover:bg-(--urqr-surface-alt) ${
+                  className={`h-9 max-w-[240px] rounded-lg border border-(--urqr-border-strong) bg-white px-2.5 text-xs font-semibold inline-flex items-center justify-between gap-2 cursor-pointer hover:bg-(--urqr-surface-alt) ${
                     isLoadingHotels ? "opacity-50 cursor-not-allowed" : ""
                   }`}
                 >

@@ -12,6 +12,11 @@ export interface ParsedMenuCsvRow {
   cgstRate: number;
   sgstRate: number;
   kitchenStation: KitchenStation;
+  dietaryType?: "ALL" | "VEG" | "EGG" | "NON_VEG" | "JAIN";
+  allergens?: string[];
+  spiceLevel?: "NONE" | "MILD" | "MEDIUM" | "SPICY";
+  spiceRequired?: boolean;
+  translations?: Record<string, Record<string, string>>;
 }
 
 export interface MenuCsvRowError {
@@ -57,8 +62,21 @@ export function validateMenuCsv(
       rowErrors.push("Expected columns: categoryId,name,price,cgstRate,sgstRate,kitchenStation");
     }
 
-    const [catCol = "", nameCol = "", priceCol = "", cgstCol = "2.5", sgstCol = "2.5", stationCol = "ALL"] =
-      parts;
+    const [
+      catCol = "",
+      nameCol = "",
+      priceCol = "",
+      cgstCol = "2.5",
+      sgstCol = "2.5",
+      stationCol = "ALL",
+      dietaryCol = "",
+      allergensCol = "",
+      spiceCol = "",
+      spiceReqCol = "",
+      nameHiCol = "",
+      nameKnCol = "",
+      nameTaCol = "",
+    ] = parts;
 
     if (!catCol) {
       rowErrors.push("categoryId is required");
@@ -104,6 +122,22 @@ export function validateMenuCsv(
         messages: rowErrors,
       });
     } else if (stationParsed.success) {
+      const cleanDiet = dietaryCol.trim().toUpperCase().replace("-", "_");
+      const dietaryType = ["ALL", "VEG", "EGG", "NON_VEG", "JAIN"].includes(cleanDiet)
+        ? (cleanDiet as ParsedMenuCsvRow["dietaryType"])
+        : undefined;
+      const allergens = allergensCol
+        ? allergensCol.split(/[|;]/).map((a) => a.trim().toUpperCase()).filter(Boolean)
+        : undefined;
+      const cleanSpice = spiceCol.trim().toUpperCase();
+      const spiceLevel = ["NONE", "MILD", "MEDIUM", "SPICY"].includes(cleanSpice)
+        ? (cleanSpice as ParsedMenuCsvRow["spiceLevel"])
+        : undefined;
+      const spiceRequired = ["true", "1", "yes"].includes(spiceReqCol.trim().toLowerCase());
+      const translations: Record<string, Record<string, string>> = {};
+      if (nameHiCol.trim()) translations.hi = { name: nameHiCol.trim() };
+      if (nameKnCol.trim()) translations.kn = { name: nameKnCol.trim() };
+      if (nameTaCol.trim()) translations.ta = { name: nameTaCol.trim() };
       validRows.push({
         lineNumber,
         categoryId: catCol,
@@ -112,6 +146,11 @@ export function validateMenuCsv(
         cgstRate,
         sgstRate,
         kitchenStation: stationParsed.data,
+        ...(dietaryType ? { dietaryType } : {}),
+        ...(allergens && allergens.length > 0 ? { allergens } : {}),
+        ...(spiceLevel ? { spiceLevel } : {}),
+        ...(spiceRequired ? { spiceRequired: true } : {}),
+        ...(Object.keys(translations).length > 0 ? { translations } : {}),
       });
     }
   }
