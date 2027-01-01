@@ -296,6 +296,15 @@ export function KitchenTicketCard({
         </span>
       </header>
 
+      {ticket.allergyAlert && (
+        <div
+          data-testid={`kitchen-allergy-alert-${ticket.id}`}
+          className="mx-[14px] mt-[8px] rounded-[8px] border border-[#FCA5A5] bg-[#FEF2F2] px-[10px] py-[6px] text-[12px] font-extrabold text-[#B91C1C]"
+        >
+          *** ALLERGY ALERT ***{ticket.allergyNote?.trim() ? `: ${ticket.allergyNote.trim()}` : ""}
+        </div>
+      )}
+
       {/* One Item = One Compact Button Line Items List */}
       <ul className="ticket-items">
         {(() => {
@@ -305,6 +314,7 @@ export function KitchenTicketCard({
             name: string;
             quantity: number;
             notes?: string | null;
+            spiceLevel?: string | null;
             imageUrl?: string | null;
             addonCounts: Map<string, number>;
             stationLabel?: string | null;
@@ -317,7 +327,7 @@ export function KitchenTicketCard({
           ticket.items.forEach((item, idx) => {
             const itemKey =
               item.uiKey ?? item.id ?? `${ticket.id}-${item.name}-${idx}`;
-            const groupKey = `${item.name.trim().toLowerCase()}::${(item.notes ?? "").trim()}::${item.kitchenStatus ?? ticket.kitchenStatus}`;
+            const groupKey = `${item.name.trim().toLowerCase()}::${(item.notes ?? "").trim()}::${(item.spiceLevel ?? "").trim()}::${item.kitchenStatus ?? ticket.kitchenStatus}`;
             const existingIdx = byGroup.get(groupKey);
             if (existingIdx === undefined) {
               const addonCounts = new Map<string, number>();
@@ -332,6 +342,7 @@ export function KitchenTicketCard({
                 name: item.name,
                 quantity: item.quantity,
                 notes: item.notes,
+                spiceLevel: item.spiceLevel ?? null,
                 imageUrl: item.imageUrl,
                 addonCounts,
                 stationLabel: item.stationLabel ?? null,
@@ -399,6 +410,11 @@ export function KitchenTicketCard({
                     >
                       {group.name}
                     </h3>
+                    {group.spiceLevel && group.spiceLevel !== "NONE" && (
+                      <span className="inline-flex w-fit items-center rounded-full border border-[#F3D9A4] bg-[#FEF6E7] px-2 py-0.5 text-[10px] font-bold text-[#92400E]">
+                        Spice: {group.spiceLevel}
+                      </span>
+                    )}
 
                     {!isCancelledMidPrep && (group.stationLabel || (group.etaMinMinutes != null && group.etaMaxMinutes != null) || group.overdue) && (
                       <span

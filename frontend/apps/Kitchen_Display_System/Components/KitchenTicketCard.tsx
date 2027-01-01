@@ -56,6 +56,7 @@ interface GroupedKitchenDisplayItem {
   imageUrl?: string | null;
   quantity: number;
   notes?: string | null;
+  spiceLevel?: string | null;
   addons: string[];
   itemIds: string[];
   hasAnyActionableId: boolean;
@@ -76,6 +77,7 @@ function groupKitchenDisplayItems(items: KitchenTicket["items"]): GroupedKitchen
     imageUrl?: string | null;
     quantity: number;
     notes?: string | null;
+    spiceLevel?: string | null;
     addonCounts: Map<string, number>;
     itemIds: string[];
     isCancelled: boolean;
@@ -93,8 +95,9 @@ function groupKitchenDisplayItems(items: KitchenTicket["items"]): GroupedKitchen
     const item = items[idx];
     const cleanName = item.name.trim();
     const cleanNotes = item.notes?.trim() ?? "";
+    const cleanSpice = item.spiceLevel?.trim() ?? "";
     const cleanCancelReason = item.cancelReason?.trim() ?? "";
-    const groupKey = `${cleanName.toLowerCase()}::${cleanNotes}::${item.kitchenStatus}::${cleanCancelReason}`;
+    const groupKey = `${cleanName.toLowerCase()}::${cleanNotes}::${cleanSpice}::${item.kitchenStatus}::${cleanCancelReason}`;
     const existingIdx = byKey.get(groupKey);
     if (existingIdx === undefined) {
       const addonCounts = new Map<string, number>();
@@ -109,6 +112,7 @@ function groupKitchenDisplayItems(items: KitchenTicket["items"]): GroupedKitchen
         imageUrl: typeof item.imageUrl === "string" ? item.imageUrl : null,
         quantity: item.quantity,
         notes: item.notes,
+        spiceLevel: item.spiceLevel ?? null,
         addonCounts,
         itemIds: item.id ? [item.id] : [],
         isCancelled: item.kitchenStatus === "CANCELLED",
@@ -151,6 +155,7 @@ function groupKitchenDisplayItems(items: KitchenTicket["items"]): GroupedKitchen
     imageUrl: g.imageUrl,
     quantity: g.quantity,
     notes: g.notes,
+    spiceLevel: g.spiceLevel ?? null,
     addons: Array.from(g.addonCounts.entries()).map(([label, count]) =>
       g.quantity > 1 && count < g.quantity ? `${count}× ${label}` : label,
     ),
@@ -267,6 +272,24 @@ export function KitchenTicketCard(props: Props) {
         </span>
       </header>
 
+      {ticket.allergyAlert && (
+        <div
+          className="ticket-allergy-banner"
+          style={{
+            margin: "6px 12px",
+            padding: "6px 10px",
+            borderRadius: "8px",
+            backgroundColor: "#FEF2F2",
+            border: "1px solid #FCA5A5",
+            color: "#B91C1C",
+            fontWeight: 800,
+            fontSize: "12px",
+          }}
+        >
+          *** ALLERGY ALERT ***{ticket.allergyNote?.trim() ? `: ${ticket.allergyNote.trim()}` : ""}
+        </div>
+      )}
+
       {ticket.notes?.trim() && (
         <div className="ticket-note"><span className="pin-mark" aria-hidden="true">📌</span><span>{ticket.notes}</span></div>
       )}
@@ -295,7 +318,25 @@ export function KitchenTicketCard(props: Props) {
                 />
                 <span className="item-quantity">{item.quantity}<small>x</small></span>
                 <div className="item-description">
-                  <div className="item-name">{item.name}</div>
+                  <div className="item-name">
+                    {item.name}
+                    {item.spiceLevel && item.spiceLevel !== "NONE" ? (
+                      <span
+                        style={{
+                          marginLeft: "6px",
+                          padding: "1px 6px",
+                          borderRadius: "999px",
+                          fontSize: "10px",
+                          fontWeight: 700,
+                          backgroundColor: "#FEF6E7",
+                          border: "1px solid #F3D9A4",
+                          color: "#92400E",
+                        }}
+                      >
+                        {item.spiceLevel}
+                      </span>
+                    ) : null}
+                  </div>
                   {!item.isCancelled && (item.stationLabel || (item.etaMinMinutes != null && item.etaMaxMinutes != null) || item.overdue) && (
                     <div
                       className={
