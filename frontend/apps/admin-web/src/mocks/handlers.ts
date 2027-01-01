@@ -64,6 +64,10 @@ function createInitialMockState(): MockState {
         todayOrderCount: 48,
         liveEtaEnabled: true,
         etaTimingMode: "STATION_WISE",
+        multilingualEnabled: true,
+        loyaltyEnabled: true,
+        whatsappReceiptsEnabled: true,
+        loyaltyCustomerDetailsMode: "OPTIONAL_DETAILS",
         dayCutoff: "04:00:00",
         settings: {
           hotelId: "HTLGRA0001",
@@ -76,6 +80,10 @@ function createInitialMockState(): MockState {
           payAtCounterEnabled: true,
           liveEtaEnabled: true,
           etaTimingMode: "STATION_WISE",
+          multilingualEnabled: true,
+          loyaltyEnabled: true,
+          whatsappReceiptsEnabled: true,
+          loyaltyCustomerDetailsMode: "OPTIONAL_DETAILS",
         },
       },
       {
@@ -89,6 +97,10 @@ function createInitialMockState(): MockState {
         todayOrderCount: 21,
         liveEtaEnabled: true,
         etaTimingMode: "STATION_WISE",
+        multilingualEnabled: true,
+        loyaltyEnabled: true,
+        whatsappReceiptsEnabled: true,
+        loyaltyCustomerDetailsMode: "OPTIONAL_DETAILS",
         dayCutoff: "03:00:00",
         settings: {
           hotelId: "HTLORA0002",
@@ -101,6 +113,10 @@ function createInitialMockState(): MockState {
           payAtCounterEnabled: true,
           liveEtaEnabled: true,
           etaTimingMode: "STATION_WISE",
+          multilingualEnabled: true,
+          loyaltyEnabled: true,
+          whatsappReceiptsEnabled: true,
+          loyaltyCustomerDetailsMode: "OPTIONAL_DETAILS",
         },
       },
     ],
@@ -576,6 +592,10 @@ export const adminMockHandlers = [
         todayOrderCount: hotel.todayOrderCount,
         liveEtaEnabled: hotel.liveEtaEnabled ?? true,
         etaTimingMode: hotel.etaTimingMode ?? "STATION_WISE",
+        multilingualEnabled: hotel.multilingualEnabled ?? true,
+        loyaltyEnabled: hotel.loyaltyEnabled ?? true,
+        whatsappReceiptsEnabled: hotel.whatsappReceiptsEnabled ?? true,
+        loyaltyCustomerDetailsMode: hotel.loyaltyCustomerDetailsMode ?? "OPTIONAL_DETAILS",
       })),
       totalPages: 1,
       totalElements: filtered.length,
@@ -612,6 +632,10 @@ export const adminMockHandlers = [
       todayOrderCount: 0,
       liveEtaEnabled: true,
       etaTimingMode: "STATION_WISE",
+      multilingualEnabled: true,
+      loyaltyEnabled: true,
+      whatsappReceiptsEnabled: true,
+      loyaltyCustomerDetailsMode: "OPTIONAL_DETAILS",
       dayCutoff: "04:00:00",
       settings: {
         hotelId,
@@ -624,6 +648,10 @@ export const adminMockHandlers = [
         payAtCounterEnabled: true,
         liveEtaEnabled: true,
         etaTimingMode: "STATION_WISE",
+        multilingualEnabled: true,
+        loyaltyEnabled: true,
+        whatsappReceiptsEnabled: true,
+        loyaltyCustomerDetailsMode: "OPTIONAL_DETAILS",
       },
     });
     db.audit.unshift({
@@ -717,6 +745,10 @@ export const adminMockHandlers = [
       todayOrderCount: 0,
       liveEtaEnabled: true,
       etaTimingMode: "STATION_WISE",
+      multilingualEnabled: true,
+      loyaltyEnabled: true,
+      whatsappReceiptsEnabled: true,
+      loyaltyCustomerDetailsMode: "OPTIONAL_DETAILS",
       dayCutoff: "04:00:00",
       hotelGroupId: groupId,
       settings: {
@@ -728,6 +760,10 @@ export const adminMockHandlers = [
         payAtCounterEnabled: true,
         liveEtaEnabled: true,
         etaTimingMode: "STATION_WISE",
+        multilingualEnabled: true,
+        loyaltyEnabled: true,
+        whatsappReceiptsEnabled: true,
+        loyaltyCustomerDetailsMode: "OPTIONAL_DETAILS",
       },
     });
     const group = db.hotelGroups.find((candidate) => candidate.id === groupId);
@@ -1677,6 +1713,47 @@ export const adminMockHandlers = [
         hotelId: String(params.hotelId),
         liveEtaEnabled: nextLive,
         etaTimingMode: nextMode,
+      });
+    },
+  ),
+
+  http.put(
+    "*/api/v1/platform/hotels/:hotelId/feature-config",
+    async ({ params, request }) => {
+      const body = (await request.json()) as {
+        multilingualEnabled?: boolean;
+        loyaltyEnabled?: boolean;
+        whatsappReceiptsEnabled?: boolean;
+        loyaltyCustomerDetailsMode?: "NO_DETAILS_ANONYMOUS" | "OPTIONAL_DETAILS" | "REQUIRED_DETAILS";
+      };
+      const hotel = db.hotels.find((h) => h.hotelId === String(params.hotelId)) as
+        | ((typeof db.hotels)[number] & {
+            multilingualEnabled?: boolean;
+            loyaltyEnabled?: boolean;
+            whatsappReceiptsEnabled?: boolean;
+            loyaltyCustomerDetailsMode?: string;
+          })
+        | undefined;
+      const nextMulti = body.multilingualEnabled ?? hotel?.multilingualEnabled ?? true;
+      const nextLoyalty = body.loyaltyEnabled ?? hotel?.loyaltyEnabled ?? true;
+      const nextWa = body.whatsappReceiptsEnabled ?? hotel?.whatsappReceiptsEnabled ?? true;
+      const nextMode = body.loyaltyCustomerDetailsMode ?? hotel?.loyaltyCustomerDetailsMode ?? "OPTIONAL_DETAILS";
+      if (hotel) {
+        hotel.multilingualEnabled = nextMulti;
+        hotel.loyaltyEnabled = nextLoyalty;
+        hotel.whatsappReceiptsEnabled = nextWa;
+        hotel.loyaltyCustomerDetailsMode = nextMode as typeof hotel.loyaltyCustomerDetailsMode;
+        hotel.settings.multilingualEnabled = nextMulti;
+        hotel.settings.loyaltyEnabled = nextLoyalty;
+        hotel.settings.whatsappReceiptsEnabled = nextWa;
+        hotel.settings.loyaltyCustomerDetailsMode = nextMode as typeof hotel.settings.loyaltyCustomerDetailsMode;
+      }
+      return HttpResponse.json({
+        hotelId: String(params.hotelId),
+        multilingualEnabled: nextMulti,
+        loyaltyEnabled: nextLoyalty,
+        whatsappReceiptsEnabled: nextWa,
+        loyaltyCustomerDetailsMode: nextMode,
       });
     },
   ),

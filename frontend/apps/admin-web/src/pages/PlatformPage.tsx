@@ -31,9 +31,11 @@ import {
   unlinkHotelFromGroup,
   updateGroupPropertyAdminStatus,
   updatePlatformHotelEtaConfig,
+  updatePlatformHotelFeatureConfig,
   updatePlatformHotelGroupStatus,
   type CreateWizardHotelResponse,
   type EtaTimingMode,
+  type LoyaltyCustomerDetailsMode,
   type PlatformHotelSummary,
   type PropertyAdminItem,
 } from "../lib/adminApi";
@@ -232,6 +234,33 @@ export function PlatformPage() {
   const toggleStatusMutation = useMutation({
     mutationFn: ({ hotelId, active }: { hotelId: string; active: boolean }) =>
       togglePlatformHotelStatus(hotelId, active),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["admin", "platform", "hotels"],
+      });
+    },
+  });
+
+  const featureConfigMutation = useMutation({
+    mutationFn: ({
+      hotelId,
+      multilingualEnabled,
+      loyaltyEnabled,
+      whatsappReceiptsEnabled,
+      loyaltyCustomerDetailsMode,
+    }: {
+      hotelId: string;
+      multilingualEnabled?: boolean;
+      loyaltyEnabled?: boolean;
+      whatsappReceiptsEnabled?: boolean;
+      loyaltyCustomerDetailsMode?: LoyaltyCustomerDetailsMode;
+    }) =>
+      updatePlatformHotelFeatureConfig(hotelId, {
+        multilingualEnabled,
+        loyaltyEnabled,
+        whatsappReceiptsEnabled,
+        loyaltyCustomerDetailsMode,
+      }),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: ["admin", "platform", "hotels"],
@@ -787,6 +816,7 @@ export function PlatformPage() {
                 <th className="px-4 py-3">{ADMIN_COPY.platform.currencyTimezone}</th>
                 <th className="px-4 py-3">{ADMIN_COPY.platform.tablesOrders}</th>
                 <th className="px-4 py-3">Live ETA Permission</th>
+                <th className="px-4 py-3">Multilingual &amp; Loyalty Policy</th>
                 <th className="px-4 py-3">{ADMIN_COPY.platform.status}</th>
                 <th className="px-4 py-3 text-right">{ADMIN_COPY.platform.actions}</th>
               </tr>
@@ -818,7 +848,7 @@ export function PlatformPage() {
                     <td className="px-4 py-3 text-xs font-mono">
                       {hotel.activeChairCount} chairs · {hotel.todayOrderCount} orders
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 min-w-[190px]">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
@@ -851,10 +881,85 @@ export function PlatformPage() {
                               etaTimingMode: e.target.value as EtaTimingMode,
                             })
                           }
-                          className="h-7 rounded-lg border border-[var(--urqr-border-strong)] bg-white px-2 text-[11px] font-semibold text-[var(--urqr-text)] disabled:opacity-50 cursor-pointer"
+                          className="h-7 min-w-[116px] whitespace-nowrap rounded-lg border border-[var(--urqr-border-strong)] bg-white px-2 text-[11px] font-semibold text-[var(--urqr-text)] disabled:opacity-50 cursor-pointer"
                         >
                           <option value="STATION_WISE">Station-Wise</option>
                           <option value="ITEM_WISE">Item-Wise</option>
+                        </select>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 min-w-[240px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid={`toggle-multilingual-${hotel.hotelId}`}
+                          disabled={featureConfigMutation.isPending}
+                          onClick={() =>
+                            featureConfigMutation.mutate({
+                              hotelId: hotel.hotelId,
+                              multilingualEnabled: !(hotel.multilingualEnabled ?? true),
+                            })
+                          }
+                          className={`h-7 px-2 rounded-lg text-[11px] font-bold border whitespace-nowrap cursor-pointer ${
+                            hotel.multilingualEnabled ?? true
+                              ? "border-[var(--urqr-success)]/30 bg-[var(--urqr-success-bg)] text-[var(--urqr-success)]"
+                              : "border-[var(--urqr-border)] bg-white text-[var(--urqr-text-muted)]"
+                          }`}
+                        >
+                          {hotel.multilingualEnabled ?? true ? "Lang ON" : "Lang OFF"}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`toggle-loyalty-${hotel.hotelId}`}
+                          disabled={featureConfigMutation.isPending}
+                          onClick={() =>
+                            featureConfigMutation.mutate({
+                              hotelId: hotel.hotelId,
+                              loyaltyEnabled: !(hotel.loyaltyEnabled ?? true),
+                            })
+                          }
+                          className={`h-7 px-2 rounded-lg text-[11px] font-bold border whitespace-nowrap cursor-pointer ${
+                            hotel.loyaltyEnabled ?? true
+                              ? "border-[var(--urqr-success)]/30 bg-[var(--urqr-success-bg)] text-[var(--urqr-success)]"
+                              : "border-[var(--urqr-border)] bg-white text-[var(--urqr-text-muted)]"
+                          }`}
+                        >
+                          {hotel.loyaltyEnabled ?? true ? "Loyalty ON" : "Loyalty OFF"}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`toggle-whatsapp-${hotel.hotelId}`}
+                          disabled={featureConfigMutation.isPending}
+                          onClick={() =>
+                            featureConfigMutation.mutate({
+                              hotelId: hotel.hotelId,
+                              whatsappReceiptsEnabled: !(hotel.whatsappReceiptsEnabled ?? true),
+                            })
+                          }
+                          className={`h-7 px-2 rounded-lg text-[11px] font-bold border whitespace-nowrap cursor-pointer ${
+                            hotel.whatsappReceiptsEnabled ?? true
+                              ? "border-[var(--urqr-success)]/30 bg-[var(--urqr-success-bg)] text-[var(--urqr-success)]"
+                              : "border-[var(--urqr-border)] bg-white text-[var(--urqr-text-muted)]"
+                          }`}
+                        >
+                          {hotel.whatsappReceiptsEnabled ?? true ? "WA ON" : "WA OFF"}
+                        </button>
+                        <select
+                          aria-label={`Loyalty guest details mode for ${hotel.name}`}
+                          data-testid={`loyalty-mode-select-${hotel.hotelId}`}
+                          disabled={featureConfigMutation.isPending || !(hotel.loyaltyEnabled ?? true)}
+                          value={hotel.loyaltyCustomerDetailsMode ?? "OPTIONAL_DETAILS"}
+                          onChange={(e) =>
+                            featureConfigMutation.mutate({
+                              hotelId: hotel.hotelId,
+                              loyaltyCustomerDetailsMode: e.target.value as LoyaltyCustomerDetailsMode,
+                            })
+                          }
+                          className="h-7 min-w-[195px] max-w-full whitespace-nowrap rounded-lg border border-[var(--urqr-border-strong)] bg-white px-2 text-[11px] font-semibold text-[var(--urqr-text)] disabled:opacity-50 cursor-pointer"
+                        >
+                          <option value="NO_DETAILS_ANONYMOUS">No Details (Anonymous Passkey)</option>
+                          <option value="OPTIONAL_DETAILS">Optional (Allow Skip)</option>
+                          <option value="REQUIRED_DETAILS">Required (Name &amp; Phone)</option>
                         </select>
                       </div>
                     </td>
@@ -931,7 +1036,7 @@ export function PlatformPage() {
               {hotels.length === 0 && (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="px-4 py-8 text-center text-xs text-[var(--urqr-text-muted)]"
                   >
                     {hotelsQuery.isPending

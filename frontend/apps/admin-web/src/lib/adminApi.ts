@@ -50,6 +50,13 @@ export const PlatformHotelSummarySchema = z.object({
   todayOrderCount: z.number().int().nonnegative(),
   liveEtaEnabled: z.boolean().optional().default(true),
   etaTimingMode: z.enum(["STATION_WISE", "ITEM_WISE"]).optional().default("STATION_WISE"),
+  multilingualEnabled: z.boolean().optional().default(true),
+  loyaltyEnabled: z.boolean().optional().default(true),
+  whatsappReceiptsEnabled: z.boolean().optional().default(true),
+  loyaltyCustomerDetailsMode: z
+    .enum(["NO_DETAILS_ANONYMOUS", "OPTIONAL_DETAILS", "REQUIRED_DETAILS"])
+    .optional()
+    .default("OPTIONAL_DETAILS"),
 });
 export type PlatformHotelSummary = z.infer<typeof PlatformHotelSummarySchema>;
 
@@ -121,6 +128,13 @@ export const BackendHotelSettingsSchema = z.object({
   payAtCounterEnabled: z.boolean(),
   liveEtaEnabled: z.boolean().optional().default(true),
   etaTimingMode: z.enum(["STATION_WISE", "ITEM_WISE"]).optional().default("STATION_WISE"),
+  multilingualEnabled: z.boolean().optional().default(true),
+  loyaltyEnabled: z.boolean().optional().default(true),
+  whatsappReceiptsEnabled: z.boolean().optional().default(true),
+  loyaltyCustomerDetailsMode: z
+    .enum(["NO_DETAILS_ANONYMOUS", "OPTIONAL_DETAILS", "REQUIRED_DETAILS"])
+    .optional()
+    .default("OPTIONAL_DETAILS"),
 });
 export type BackendHotelSettings = z.infer<typeof BackendHotelSettingsSchema>;
 
@@ -216,6 +230,8 @@ export const DailySalesReportSchema = z.object({
   cgst: z.number().nonnegative().optional().default(0),
   sgst: z.number().nonnegative().optional().default(0),
   vat: z.number().nonnegative().optional().default(0),
+  loyaltyRedeemedAmount: z.number().nonnegative().optional().default(0),
+  loyaltyRedeemedOrderCount: z.number().int().nonnegative().optional().default(0),
 });
 export type DailySalesReport = z.infer<typeof DailySalesReportSchema>;
 
@@ -1153,6 +1169,14 @@ export async function fetchDailySalesRange(
     cgst: reports.reduce((sum, r) => sum + (r.cgst ?? 0), 0),
     sgst: reports.reduce((sum, r) => sum + (r.sgst ?? 0), 0),
     vat: reports.reduce((sum, r) => sum + (r.vat ?? 0), 0),
+    loyaltyRedeemedAmount: reports.reduce(
+      (sum, r) => sum + (r.loyaltyRedeemedAmount ?? 0),
+      0,
+    ),
+    loyaltyRedeemedOrderCount: reports.reduce(
+      (sum, r) => sum + (r.loyaltyRedeemedOrderCount ?? 0),
+      0,
+    ),
   };
 
   return { summary, dailyBreakdown: reports };
@@ -1606,6 +1630,51 @@ export async function updatePlatformHotelEtaConfig(
     payload,
   );
   return HotelEtaPermissionStateSchema.parse(res.data);
+}
+
+export const LoyaltyCustomerDetailsModeSchema = z.enum([
+  "NO_DETAILS_ANONYMOUS",
+  "OPTIONAL_DETAILS",
+  "REQUIRED_DETAILS",
+]);
+export type LoyaltyCustomerDetailsMode = z.infer<
+  typeof LoyaltyCustomerDetailsModeSchema
+>;
+
+export const HotelFeatureConfigStateSchema = z.object({
+  hotelId: z.string().min(1),
+  multilingualEnabled: z.boolean(),
+  loyaltyEnabled: z.boolean(),
+  whatsappReceiptsEnabled: z.boolean(),
+  loyaltyCustomerDetailsMode: LoyaltyCustomerDetailsModeSchema,
+});
+export type HotelFeatureConfigState = z.infer<
+  typeof HotelFeatureConfigStateSchema
+>;
+
+export async function updatePlatformHotelFeatureConfig(
+  hotelId: string,
+  payload: {
+    multilingualEnabled?: boolean;
+    loyaltyEnabled?: boolean;
+    whatsappReceiptsEnabled?: boolean;
+    loyaltyCustomerDetailsMode?: LoyaltyCustomerDetailsMode;
+    loyaltyPointsPer100Inr?: number;
+    loyaltyRedeemValuePaisePerPoint?: number;
+    loyaltyMinRedeemPoints?: number;
+    loyaltyMaxRedeemPercent?: number;
+    loyaltyExpiryDays?: number;
+    whatsappMonthlyLimit?: number;
+    otpSmsEnabled?: boolean;
+    otpWhatsappEnabled?: boolean;
+    loyaltyChainShared?: boolean;
+  },
+): Promise<HotelFeatureConfigState> {
+  const res = await apiClient.put<unknown>(
+    `/platform/hotels/${encodeURIComponent(hotelId)}/feature-config`,
+    payload,
+  );
+  return HotelFeatureConfigStateSchema.parse(res.data);
 }
 
 export async function updatePlatformHotelPackage(
