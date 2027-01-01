@@ -8,13 +8,18 @@ import { InputField } from "../../../../components/InputField/InputField";
 
 export interface CategoryFormValues {
   name: string;
+  translations?: Record<string, Record<string, string>>;
 }
 
 export interface CategoryFormProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (values: CategoryFormValues) => Promise<void> | void;
-  initialCategory?: { id: string; name: string } | null;
+  initialCategory?: {
+    id: string;
+    name: string;
+    translations?: Record<string, Record<string, string>>;
+  } | null;
   existingCategoryNames?: string[];
   isSubmitting?: boolean;
   submitError?: string | null;
@@ -74,6 +79,7 @@ function extractCategoryErrorMessage(error: unknown): string {
 
 interface CategoryFormBodyProps {
   initialName: string;
+  initialTranslations?: Record<string, Record<string, string>>;
   isEdit: boolean;
   existingCategoryNames: string[];
   externalSubmitting: boolean;
@@ -84,6 +90,7 @@ interface CategoryFormBodyProps {
 
 function CategoryFormBody({
   initialName,
+  initialTranslations,
   isEdit,
   existingCategoryNames,
   externalSubmitting,
@@ -92,6 +99,9 @@ function CategoryFormBody({
   onSubmit,
 }: CategoryFormBodyProps) {
   const [name, setName] = useState(initialName);
+  const [hiName, setHiName] = useState(initialTranslations?.hi?.name ?? "");
+  const [knName, setKnName] = useState(initialTranslations?.kn?.name ?? "");
+  const [taName, setTaName] = useState(initialTranslations?.ta?.name ?? "");
   const [localError, setLocalError] = useState<string | null>(null);
   const [localSubmitting, setLocalSubmitting] = useState(false);
 
@@ -193,8 +203,15 @@ function CategoryFormBody({
 
     setLocalError(null);
     setLocalSubmitting(true);
+    const translations: Record<string, Record<string, string>> = {};
+    if (hiName.trim()) translations.hi = { name: hiName.trim() };
+    if (knName.trim()) translations.kn = { name: knName.trim() };
+    if (taName.trim()) translations.ta = { name: taName.trim() };
     try {
-      await onSubmit({ name: trimmedName });
+      await onSubmit({
+        name: trimmedName,
+        ...(Object.keys(translations).length > 0 ? { translations } : {}),
+      });
     } catch (error: unknown) {
       setLocalError(extractCategoryErrorMessage(error));
       inputRef.current?.focus();
@@ -271,6 +288,47 @@ function CategoryFormBody({
               }}
               className="font-body-md rounded-xl"
             />
+
+            <div className="mt-4 pt-3.5 border-t border-dashed border-border space-y-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-text-secondary m-0">
+                Regional Names (Optional)
+              </p>
+              <div className="grid grid-cols-1 gap-2.5">
+                <InputField
+                  label="Hindi Name (हिन्दी)"
+                  name="categoryNameHi"
+                  fieldSize="sm"
+                  maxLength={120}
+                  value={hiName}
+                  disabled={busy}
+                  onChange={(e) => setHiName(e.target.value)}
+                  placeholder="e.g. पेय पदार्थ (Hindi name)"
+                  className="font-body-md rounded-xl"
+                />
+                <InputField
+                  label="Kannada Name (ಕನ್ನಡ)"
+                  name="categoryNameKn"
+                  fieldSize="sm"
+                  maxLength={120}
+                  value={knName}
+                  disabled={busy}
+                  onChange={(e) => setKnName(e.target.value)}
+                  placeholder="e.g. ಪಾನೀಯಗಳು (Kannada name)"
+                  className="font-body-md rounded-xl"
+                />
+                <InputField
+                  label="Tamil Name (தமிழ்)"
+                  name="categoryNameTa"
+                  fieldSize="sm"
+                  maxLength={120}
+                  value={taName}
+                  disabled={busy}
+                  onChange={(e) => setTaName(e.target.value)}
+                  placeholder="e.g. பானங்கள் (Tamil name)"
+                  className="font-body-md rounded-xl"
+                />
+              </div>
+            </div>
           </div>
 
           <div className="flex items-center justify-end gap-2.5 border-t border-solid border-border bg-surface-alt/50 px-6 py-[16px]">
@@ -318,6 +376,7 @@ export function CategoryForm({
     <CategoryFormBody
       key={formKey}
       initialName={initialCategory?.name ?? ""}
+      initialTranslations={initialCategory?.translations}
       isEdit={isEdit}
       existingCategoryNames={existingCategoryNames}
       externalSubmitting={isSubmitting}

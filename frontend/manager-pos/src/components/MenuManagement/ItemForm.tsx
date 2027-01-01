@@ -263,6 +263,14 @@ export function ItemForm({
   );
   const [imageFile, setImageFile] = useState<File | undefined>();
   const [removeImage, setRemoveImage] = useState(false);
+  const [allergens, setAllergens] = useState<string[]>(initialValues?.allergens ?? []);
+  const [spiceLevel, setSpiceLevel] = useState<string>(initialValues?.spiceLevel ?? "NONE");
+  const [spiceRequired, setSpiceRequired] = useState<boolean>(
+    initialValues?.spiceRequired ?? false,
+  );
+  const [hiName, setHiName] = useState(initialValues?.translations?.hi?.name ?? "");
+  const [knName, setKnName] = useState(initialValues?.translations?.kn?.name ?? "");
+  const [taName, setTaName] = useState(initialValues?.translations?.ta?.name ?? "");
   const [addonsDraft, setAddonsDraft] = useState<
     Array<{ id?: string; name: string; priceDelta: string; available: boolean }>
   >(() =>
@@ -308,6 +316,12 @@ export function ItemForm({
     setImageUrl(initialValues?.imageUrl);
     setImageFile(undefined);
     setRemoveImage(false);
+    setAllergens(initialValues?.allergens ?? []);
+    setSpiceLevel(initialValues?.spiceLevel ?? "NONE");
+    setSpiceRequired(initialValues?.spiceRequired ?? false);
+    setHiName(initialValues?.translations?.hi?.name ?? "");
+    setKnName(initialValues?.translations?.kn?.name ?? "");
+    setTaName(initialValues?.translations?.ta?.name ?? "");
     setAddonsDraft(
       (initialValues?.addons ?? []).map((a) => ({
         id: a.id,
@@ -482,6 +496,16 @@ export function ItemForm({
           dietaryType: (dietaryType || "ALL") as ItemDietaryType,
           kitchenStation: kitchenStation || "ALL",
           ...(parsedPrepTime !== undefined ? { prepTimeMinutes: parsedPrepTime } : {}),
+          allergens,
+          spiceLevel: spiceLevel || "NONE",
+          spiceRequired,
+          translations: (() => {
+            const next: Record<string, Record<string, string>> = {};
+            if (hiName.trim()) next.hi = { name: hiName.trim() };
+            if (knName.trim()) next.kn = { name: knName.trim() };
+            if (taName.trim()) next.ta = { name: taName.trim() };
+            return next;
+          })(),
           available: result.data.available,
           discountPercent:
             result.data.discountPercent === ""
@@ -593,9 +617,129 @@ export function ItemForm({
       { value: "", label: "Select type" },
       { value: "ALL", label: "All" },
       { value: "VEG", label: "Veg" },
+      { value: "EGG", label: "Egg" },
       { value: "NON_VEG", label: "Non-Veg" },
+      { value: "JAIN", label: "Jain" },
     ],
     []
+  );
+
+  const spiceSelectOptions = useMemo(
+    () => [
+      { value: "NONE", label: "No Spice" },
+      { value: "MILD", label: "Mild" },
+      { value: "MEDIUM", label: "Medium" },
+      { value: "SPICY", label: "Spicy" },
+    ],
+    []
+  );
+
+  const ALLERGEN_LIST = useMemo(
+    () => ["NUTS", "DAIRY", "GLUTEN", "SOY", "SHELLFISH", "EGGS", "SESAME"],
+    []
+  );
+
+  const localizationAllergenSection = (
+    <div className="shrink-0 rounded-xl border border-[#E4D8C3] bg-[#FAF3E6]/60 p-3.5 flex flex-col gap-3.5 dark:border-[#382B20] dark:bg-[#251D17]">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+        <div>
+          <label className={FIELD_LABEL}>Default Spice Level</label>
+          <select
+            value={spiceLevel}
+            disabled={isPending}
+            onChange={(e) => setSpiceLevel(e.target.value)}
+            className={`${INPUT_BASE} ${INPUT_VARIANTS.default} ${INPUT_SIZES.sm} !rounded-xl mt-1.5`}
+          >
+            {spiceSelectOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-text sm:pt-5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={spiceRequired}
+            disabled={isPending}
+            onChange={(e) => setSpiceRequired(e.target.checked)}
+            className="h-4 w-4 shrink-0 rounded accent-[#5C3D26] cursor-pointer"
+          />
+          <span>Require guest to choose spice level</span>
+        </label>
+      </div>
+
+      <div>
+        <span className="block text-[11px] font-bold uppercase tracking-wider text-text-secondary mb-2">
+          Contains Allergens (7 Standard)
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {ALLERGEN_LIST.map((code) => {
+            const active = allergens.includes(code);
+            return (
+              <button
+                key={code}
+                type="button"
+                disabled={isPending}
+                onClick={() =>
+                  setAllergens((prev) =>
+                    prev.includes(code) ? prev.filter((a) => a !== code) : [...prev, code]
+                  )
+                }
+                className={`px-2.5 py-1 rounded-full border text-[11px] font-bold cursor-pointer transition ${
+                  active
+                    ? "bg-[#5C3D26] border-[#5C3D26] text-white"
+                    : "bg-white border-[#E4D8C3] text-[#5C3D26] hover:bg-[#FAF3E6]"
+                }`}
+              >
+                {code}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="pt-2.5 border-t border-dashed border-[#E4D8C3] dark:border-[#382B20] space-y-2.5">
+        <span className="block text-[11px] font-bold uppercase tracking-wider text-text-secondary">
+          Regional Dish Names (Optional)
+        </span>
+        <div className="grid grid-cols-1 gap-2.5">
+          <InputField
+            label="Hindi Name (हिन्दी)"
+            name="nameHi"
+            fieldSize="sm"
+            maxLength={160}
+            value={hiName}
+            disabled={isPending}
+            onChange={(e) => setHiName(e.target.value)}
+            placeholder="e.g. पनीर टिक्का (Hindi name)"
+            className="!rounded-xl !border-[#E4D8C3] dark:!border-[#8B5E3C]"
+          />
+          <InputField
+            label="Kannada Name (ಕನ್ನಡ)"
+            name="nameKn"
+            fieldSize="sm"
+            maxLength={160}
+            value={knName}
+            disabled={isPending}
+            onChange={(e) => setKnName(e.target.value)}
+            placeholder="e.g. ಪನೀರ್ ಟಿಕ್ಕಾ (Kannada name)"
+            className="!rounded-xl !border-[#E4D8C3] dark:!border-[#8B5E3C]"
+          />
+          <InputField
+            label="Tamil Name (தமிழ்)"
+            name="nameTa"
+            fieldSize="sm"
+            maxLength={160}
+            value={taName}
+            disabled={isPending}
+            onChange={(e) => setTaName(e.target.value)}
+            placeholder="e.g. பனீர் டிக்கா (Tamil name)"
+            className="!rounded-xl !border-[#E4D8C3] dark:!border-[#8B5E3C]"
+          />
+        </div>
+      </div>
+    </div>
   );
 
   const gstSelectOptions = useMemo(
@@ -619,8 +763,8 @@ export function ItemForm({
     <div
       className={
         isReference
-          ? "flex items-center justify-between gap-3 rounded-[10px] border px-3.5 py-2.5 transition-colors"
-          : "flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border px-3.5 py-2.5 transition-colors"
+          ? "shrink-0 flex items-center justify-between gap-3 rounded-[10px] border px-3.5 py-2.5 transition-colors"
+          : "shrink-0 flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border px-3.5 py-2.5 transition-colors"
       }
       style={
         available
@@ -679,7 +823,7 @@ export function ItemForm({
   const isModalMode = isOpen !== undefined;
 
   const addonsSection = (
-    <div className="rounded-xl border border-[#E4D8C3] dark:border-[#43352A] bg-[#FAF3E6]/60 dark:bg-[#251D17] p-3.5 space-y-2.5">
+    <div className="shrink-0 rounded-xl border border-[#E4D8C3] dark:border-[#43352A] bg-[#FAF3E6]/60 dark:bg-[#251D17] p-3.5 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <div>
           <p className="text-xs font-bold text-[#3B2A1E] dark:text-[#F5EEE0]">
@@ -1118,6 +1262,8 @@ export function ItemForm({
           disabled={isPending}
         />
       </div>
+
+      {localizationAllergenSection}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-[16px] items-start">
         {renderSelectField({

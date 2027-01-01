@@ -3,7 +3,7 @@ import { parseINRToPaise } from "../../lib/money";
 
 export const ALLOWED_GST_RATES = [0, 5, 12, 18] as const;
 export type AllowedGstRate = (typeof ALLOWED_GST_RATES)[number];
-export type ItemDietaryType = "ALL" | "VEG" | "NON_VEG";
+export type ItemDietaryType = "ALL" | "VEG" | "EGG" | "NON_VEG" | "JAIN";
 
 export interface ItemFormCategory extends Partial<Category> {
   id?: string;
@@ -16,6 +16,8 @@ export interface ItemAddonOptionInput {
   priceDelta: number;
   available: boolean;
   sortOrder: number;
+  allergens?: string[];
+  translations?: Record<string, Record<string, string>>;
 }
 
 export interface ItemFormInitialValues {
@@ -34,6 +36,10 @@ export interface ItemFormInitialValues {
   dietaryType?: ItemDietaryType;
   kitchenStation?: string;
   prepTimeMinutes?: number | null;
+  allergens?: string[];
+  spiceLevel?: string;
+  spiceRequired?: boolean;
+  translations?: Record<string, Record<string, string>>;
   available?: boolean;
   discountPercent?: number;
   imageUrl?: string;
@@ -43,6 +49,8 @@ export interface ItemFormInitialValues {
     priceDelta: number;
     available: boolean;
     sortOrder: number;
+    allergens?: string[];
+    translations?: Record<string, Record<string, string>>;
   }>;
 }
 
@@ -57,6 +65,10 @@ export interface ItemFormSubmitPayload {
   dietaryType?: ItemDietaryType;
   kitchenStation?: string;
   prepTimeMinutes?: number;
+  allergens?: string[];
+  spiceLevel?: string;
+  spiceRequired?: boolean;
+  translations?: Record<string, Record<string, string>>;
   available: boolean;
   discountPercent: number;
   imageUrl?: string;
