@@ -97,19 +97,25 @@ public class CustomerPublicApiController {
     @GetMapping("/h/{hotelCode}/t/{tableCode}/menu")
     @Operation(summary = "Get the active customer menu for one hotel table")
     public MenuResponse menu(@PathVariable String hotelCode, @PathVariable String tableCode,
-            @org.springframework.web.bind.annotation.RequestParam(name = "qr_token", required = false) String qrToken) {
+            @org.springframework.web.bind.annotation.RequestParam(name = "qr_token", required = false) String qrToken,
+            @RequestParam(name = "lang", required = false) String lang) {
         tableOrdering.requireEnabled();
-        return customerApi.menu(hotelCode, tableCode, qrToken);
+        return (lang == null || lang.isBlank())
+                ? customerApi.menu(hotelCode, tableCode, qrToken)
+                : customerApi.menu(hotelCode, tableCode, qrToken, lang);
     }
 
     @GetMapping("/c/{chairCode}/menu")
     @Operation(summary = "Get the active public menu for one QR chair")
     public ChairMenuResponse chairMenu(@PathVariable String chairCode,
             @RequestParam(name = "t", required = false) String secret,
+            @RequestParam(name = "lang", required = false) String lang,
             @RequestHeader(name = "X-Chair-Session", required = false) String chairSessionHeader,
             HttpServletRequest httpRequest) {
         String sessionToken = resolveChairSessionToken(chairCode, chairSessionHeader, httpRequest);
-        return customerApi.chairMenu(chairCode, secret, sessionToken);
+        return (lang == null || lang.isBlank())
+                ? customerApi.chairMenu(chairCode, secret, sessionToken)
+                : customerApi.chairMenu(chairCode, secret, sessionToken, lang);
     }
 
     @GetMapping("/c/{chairCode}/active-orders")
@@ -184,8 +190,11 @@ public class CustomerPublicApiController {
     @GetMapping("/orders/{orderId}")
     @Operation(summary = "Get sanitized order status using the customer tracking token")
     public OrderStatusResponse orderStatus(@PathVariable String orderId,
-            @RequestParam("token") String trackingToken) {
-        CustomerPublicApiService.OrderStatusResponse order = customerApi.orderStatus(orderId, trackingToken);
+            @RequestParam("token") String trackingToken,
+            @RequestParam(name = "lang", required = false) String lang) {
+        CustomerPublicApiService.OrderStatusResponse order = (lang == null || lang.isBlank())
+                ? customerApi.orderStatus(orderId, trackingToken)
+                : customerApi.orderStatus(orderId, trackingToken, lang);
         CustomerPaymentService.OrderPaymentDetails payment = customerPayments == null ? null
                 : customerPayments.orderPaymentDetails(orderId, trackingToken);
         boolean isAlreadyPaid = payment != null && "PAID".equalsIgnoreCase(payment.paymentStatus());
@@ -220,7 +229,18 @@ public class CustomerPublicApiController {
                 order.etaMaxMinutes(),
                 order.etaLabel(),
                 order.etaOverdue(),
-                order.stationProgress() == null ? List.of() : order.stationProgress());
+                order.stationProgress() == null ? List.of() : order.stationProgress(),
+                order.guestLocale(),
+                order.allergyAlert(),
+                order.allergyNote(),
+                order.statusLabels() == null ? java.util.Map.of() : order.statusLabels(),
+                order.loyaltyClaimCode(),
+                order.loyaltyClaimValuePaise(),
+                order.whatsappStatus(),
+                order.whatsappMaskedPhone(),
+                order.loyaltyEnabled(),
+                order.whatsappReceiptsEnabled(),
+                order.loyaltyCustomerDetailsMode());
     }
 
     @GetMapping("/orders/{orderId}/chair-orders")
@@ -433,7 +453,59 @@ public class CustomerPublicApiController {
             Boolean payAtCounterEnabled, Long paidPaise, Long balanceDuePaise,
             Boolean liveEtaEnabled, Instant serverTime, String etaStatus, Integer etaMinMinutes,
             Integer etaMaxMinutes, String etaLabel, Boolean etaOverdue,
-            List<com.nelja.urqr.common.access.LiveOrderEtaService.StationProgressSummary> stationProgress) {
+            List<com.nelja.urqr.common.access.LiveOrderEtaService.StationProgressSummary> stationProgress,
+            String guestLocale, Boolean allergyAlert, String allergyNote,
+            java.util.Map<String, String> statusLabels,
+            String loyaltyClaimCode, Long loyaltyClaimValuePaise, String whatsappStatus,
+            String whatsappMaskedPhone, Boolean loyaltyEnabled, Boolean whatsappReceiptsEnabled,
+            String loyaltyCustomerDetailsMode) {
+        public OrderStatusResponse(String orderId, String orderNumber, String status, String kitchenStatus,
+                List<CustomerPublicApiService.OrderItemResponse> items, long subtotalPaise, long taxPaise,
+                long totalPaise, Instant createdAt, Instant updatedAt, String hotelName, String tableCode,
+                String tableLabel, String paymentStatus, String paymentMethod, String receiptNumber,
+                Instant receiptCreatedAt, Long cgstPaise, Long sgstPaise, Long vatPaise, Long discountPaise,
+                String hotelGstin, String hotelAddress, String hotelPhone, String chairCode, String settledBy,
+                String waiterPaymentMode, String waiterUpiUri, Long waiterPaymentAmountPaise,
+                Integer feedbackRating, List<String> feedbackTags, Instant feedbackCreatedAt,
+                String receiptHeader, String receiptFooter, Boolean selfCheckoutEnabled,
+                Boolean payAtCounterEnabled, Long paidPaise, Long balanceDuePaise,
+                Boolean liveEtaEnabled, Instant serverTime, String etaStatus, Integer etaMinMinutes,
+                Integer etaMaxMinutes, String etaLabel, Boolean etaOverdue,
+                List<com.nelja.urqr.common.access.LiveOrderEtaService.StationProgressSummary> stationProgress,
+                String guestLocale, Boolean allergyAlert, String allergyNote,
+                java.util.Map<String, String> statusLabels) {
+            this(orderId, orderNumber, status, kitchenStatus, items, subtotalPaise, taxPaise, totalPaise,
+                    createdAt, updatedAt, hotelName, tableCode, tableLabel, paymentStatus, paymentMethod,
+                    receiptNumber, receiptCreatedAt, cgstPaise, sgstPaise, vatPaise, discountPaise,
+                    hotelGstin, hotelAddress, hotelPhone, chairCode, settledBy, waiterPaymentMode,
+                    waiterUpiUri, waiterPaymentAmountPaise, feedbackRating, feedbackTags, feedbackCreatedAt,
+                    receiptHeader, receiptFooter, selfCheckoutEnabled, payAtCounterEnabled, paidPaise,
+                    balanceDuePaise, liveEtaEnabled, serverTime, etaStatus, etaMinMinutes, etaMaxMinutes,
+                    etaLabel, etaOverdue, stationProgress, guestLocale, allergyAlert, allergyNote, statusLabels,
+                    null, null, null, null, Boolean.FALSE, Boolean.FALSE, "OPTIONAL_DETAILS");
+        }
+        public OrderStatusResponse(String orderId, String orderNumber, String status, String kitchenStatus,
+                List<CustomerPublicApiService.OrderItemResponse> items, long subtotalPaise, long taxPaise,
+                long totalPaise, Instant createdAt, Instant updatedAt, String hotelName, String tableCode,
+                String tableLabel, String paymentStatus, String paymentMethod, String receiptNumber,
+                Instant receiptCreatedAt, Long cgstPaise, Long sgstPaise, Long vatPaise, Long discountPaise,
+                String hotelGstin, String hotelAddress, String hotelPhone, String chairCode, String settledBy,
+                String waiterPaymentMode, String waiterUpiUri, Long waiterPaymentAmountPaise,
+                Integer feedbackRating, List<String> feedbackTags, Instant feedbackCreatedAt,
+                String receiptHeader, String receiptFooter, Boolean selfCheckoutEnabled,
+                Boolean payAtCounterEnabled, Long paidPaise, Long balanceDuePaise,
+                Boolean liveEtaEnabled, Instant serverTime, String etaStatus, Integer etaMinMinutes,
+                Integer etaMaxMinutes, String etaLabel, Boolean etaOverdue,
+                List<com.nelja.urqr.common.access.LiveOrderEtaService.StationProgressSummary> stationProgress) {
+            this(orderId, orderNumber, status, kitchenStatus, items, subtotalPaise, taxPaise, totalPaise,
+                    createdAt, updatedAt, hotelName, tableCode, tableLabel, paymentStatus, paymentMethod,
+                    receiptNumber, receiptCreatedAt, cgstPaise, sgstPaise, vatPaise, discountPaise,
+                    hotelGstin, hotelAddress, hotelPhone, chairCode, settledBy, waiterPaymentMode,
+                    waiterUpiUri, waiterPaymentAmountPaise, feedbackRating, feedbackTags, feedbackCreatedAt,
+                    receiptHeader, receiptFooter, selfCheckoutEnabled, payAtCounterEnabled, paidPaise,
+                    balanceDuePaise, liveEtaEnabled, serverTime, etaStatus, etaMinMinutes, etaMaxMinutes,
+                    etaLabel, etaOverdue, stationProgress, "en", Boolean.FALSE, null, java.util.Map.of());
+        }
         public OrderStatusResponse(String orderId, String orderNumber, String status, String kitchenStatus,
                 List<CustomerPublicApiService.OrderItemResponse> items, long subtotalPaise, long taxPaise,
                 long totalPaise, Instant createdAt, Instant updatedAt, String hotelName, String tableCode,

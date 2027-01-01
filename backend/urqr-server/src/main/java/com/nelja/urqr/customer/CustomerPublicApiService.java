@@ -65,6 +65,8 @@ public class CustomerPublicApiService {
     private final com.nelja.urqr.common.access.HotelEntitlementService entitlements;
     private final LiveOrderEtaService liveOrderEta;
     private final PromoSchedulePricingService promoPricing;
+    private final com.nelja.urqr.common.access.MenuLocalizationService localization;
+    private final com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService;
 
     @Autowired
     public CustomerPublicApiService(JdbcTemplate jdbc, HotelRepository hotels, HotelRlsContext rls,
@@ -72,7 +74,9 @@ public class CustomerPublicApiService {
             PublicMenuCacheService publicMenus, PublicChairTokenService chairTokens,
             com.nelja.urqr.common.access.HotelEntitlementService entitlements,
             @Autowired(required = false) LiveOrderEtaService liveOrderEta,
-            @Autowired(required = false) PromoSchedulePricingService promoPricing) {
+            @Autowired(required = false) PromoSchedulePricingService promoPricing,
+            @Autowired(required = false) com.nelja.urqr.common.access.MenuLocalizationService localization,
+            @Autowired(required = false) com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService) {
         this.jdbc = jdbc;
         this.hotels = hotels;
         this.rls = rls;
@@ -84,6 +88,18 @@ public class CustomerPublicApiService {
         this.entitlements = entitlements;
         this.liveOrderEta = liveOrderEta;
         this.promoPricing = promoPricing;
+        this.localization = localization;
+        this.loyaltyService = loyaltyService;
+    }
+
+    public CustomerPublicApiService(JdbcTemplate jdbc, HotelRepository hotels, HotelRlsContext rls,
+            BusinessIdGenerator ids, PublicTableTokenService tokens, ObjectMapper objectMapper,
+            PublicMenuCacheService publicMenus, PublicChairTokenService chairTokens,
+            com.nelja.urqr.common.access.HotelEntitlementService entitlements,
+            LiveOrderEtaService liveOrderEta,
+            PromoSchedulePricingService promoPricing) {
+        this(jdbc, hotels, rls, ids, tokens, objectMapper, publicMenus, chairTokens, entitlements,
+                liveOrderEta, promoPricing, null, null);
     }
 
     public CustomerPublicApiService(JdbcTemplate jdbc, HotelRepository hotels, HotelRlsContext rls,
@@ -91,33 +107,44 @@ public class CustomerPublicApiService {
             PublicMenuCacheService publicMenus, PublicChairTokenService chairTokens,
             com.nelja.urqr.common.access.HotelEntitlementService entitlements,
             LiveOrderEtaService liveOrderEta) {
-        this(jdbc, hotels, rls, ids, tokens, objectMapper, publicMenus, chairTokens, entitlements, liveOrderEta, null);
+        this(jdbc, hotels, rls, ids, tokens, objectMapper, publicMenus, chairTokens, entitlements,
+                liveOrderEta, null, null, null);
     }
 
     public CustomerPublicApiService(JdbcTemplate jdbc, HotelRepository hotels, HotelRlsContext rls,
             BusinessIdGenerator ids, PublicTableTokenService tokens, ObjectMapper objectMapper,
             PublicMenuCacheService publicMenus, PublicChairTokenService chairTokens,
             com.nelja.urqr.common.access.HotelEntitlementService entitlements) {
-        this(jdbc, hotels, rls, ids, tokens, objectMapper, publicMenus, chairTokens, entitlements, null, null);
+        this(jdbc, hotels, rls, ids, tokens, objectMapper, publicMenus, chairTokens, entitlements,
+                null, null, null, null);
     }
 
     public CustomerPublicApiService(JdbcTemplate jdbc, HotelRepository hotels, HotelRlsContext rls,
             BusinessIdGenerator ids, PublicTableTokenService tokens, ObjectMapper objectMapper,
             PublicMenuCacheService publicMenus, PublicChairTokenService chairTokens) {
-        this(jdbc, hotels, rls, ids, tokens, objectMapper, publicMenus, chairTokens, null, null, null);
+        this(jdbc, hotels, rls, ids, tokens, objectMapper, publicMenus, chairTokens, null, null, null, null, null);
     }
 
     /** Constructor retained for focused service tests that do not start Spring caching. */
     public CustomerPublicApiService(JdbcTemplate jdbc, HotelRepository hotels, HotelRlsContext rls,
             BusinessIdGenerator ids, PublicTableTokenService tokens, ObjectMapper objectMapper) {
         this(jdbc, hotels, rls, ids, tokens, objectMapper,
-                new PublicMenuCacheService(jdbc, hotels, rls), null, null, null, null);
+                new PublicMenuCacheService(jdbc, hotels, rls), null, null, null, null, null, null);
     }
 
     @Transactional(readOnly = true)
     public MenuResponse menu(String hotelCode, String tableCode, String qrToken) {
+        return menu(hotelCode, tableCode, qrToken, null);
+    }
+
+    @Transactional(readOnly = true)
+    public MenuResponse menu(String hotelCode, String tableCode, String qrToken, String requestedLocale) {
         PublicTableTokenService.ResolvedTable table = tokens.resolveTable(hotelCode, tableCode, qrToken);
         requireCustomerModule(table.hotelId());
+        Hotel hotel = activeHotel(table.hotelId());
+        var loc = localizationOrDefault();
+        var langCfg = loc.extractConfig(hotel.getReceiptDetails());
+        String activeLocale = loc.resolveActiveLocale(requestedLocale, langCfg);
         PublicMenuCacheService.MenuSnapshot menu = publicMenus.forHotel(table.hotelId());
         boolean liveEtaEnabled = liveOrderEta == null
                 || liveOrderEta.getHotelEtaConfig(table.hotelId()).liveEtaEnabled();
@@ -125,9 +152,19 @@ public class CustomerPublicApiService {
                 || promoPricing.getHotelConfig(table.hotelId()).combosHappyHourEnabled();
         List<PromoSchedulePricingService.CouponSummaryDto> coupons = promoPricing == null
                 ? List.of() : promoPricing.listActiveCoupons(table.hotelId());
+        List<CategoryResponse> categories = localizeCategories(menu, activeLocale, loc);
+        List<MenuItemResponse> items = localizeItems(menu, enrichMenuItems(table.hotelId(), menu.items()), activeLocale, loc);
+        var f5 = loyaltyService != null
+                ? loyaltyService.resolvePolicy(table.hotelId())
+                : com.nelja.urqr.common.access.LoyaltyAndWhatsAppService.Feature5Policy.defaults(table.hotelId());
         return new MenuResponse(menu.hotelName(), table.hotelId(), table.tableCode(), table.tableLabel(),
-                menu.categories(), enrichMenuItems(table.hotelId(), menu.items()), null,
-                liveEtaEnabled, Instant.now(), combosHappyHourEnabled, coupons);
+                categories, items, null, liveEtaEnabled, Instant.now(), combosHappyHourEnabled, coupons,
+                langCfg.active(), activeLocale, langCfg.enabledLocales(),
+                langCfg.crossContactDisclaimer(), langCfg.allergyAlertEnabled(),
+                loc.statusLabelsForLocale(activeLocale), loc.allergenLabelsForLocale(activeLocale),
+                loc.spiceLabelsForLocale(activeLocale),
+                f5.loyaltyEnabled(), f5.whatsappReceiptsEnabled(), f5.detailsMode(),
+                f5.pointsPer100Inr(), f5.redeemValuePaisePerPoint(), f5.minRedeemPoints(), f5.maxRedeemPercent());
     }
 
     private static final SecureRandom CHAIR_SESSION_RANDOM = new SecureRandom();
@@ -240,15 +277,25 @@ public class CustomerPublicApiService {
 
     @Transactional(readOnly = true)
     public ChairMenuResponse chairMenu(String chairCode, String qrSecret) {
-        return chairMenu(chairCode, qrSecret, null);
+        return chairMenu(chairCode, qrSecret, null, null);
     }
 
     @Transactional(readOnly = true)
     public ChairMenuResponse chairMenu(String chairCode, String qrSecret, String chairSessionToken) {
+        return chairMenu(chairCode, qrSecret, chairSessionToken, null);
+    }
+
+    @Transactional(readOnly = true)
+    public ChairMenuResponse chairMenu(String chairCode, String qrSecret, String chairSessionToken,
+            String requestedLocale) {
         if (chairTokens == null) throw new IllegalStateException("Public chair ordering is not configured");
         PublicChairTokenService.ResolvedChair chair = chairTokens.resolveChair(chairCode, qrSecret);
         requireCustomerModule(chair.hotelId());
         verifyChairSessionAccess(chair.hotelId(), chair.chairId(), chairSessionToken);
+        Hotel hotel = activeHotel(chair.hotelId());
+        var loc = localizationOrDefault();
+        var langCfg = loc.extractConfig(hotel.getReceiptDetails());
+        String activeLocale = loc.resolveActiveLocale(requestedLocale, langCfg);
         PublicMenuCacheService.MenuSnapshot menu = publicMenus.forHotel(chair.hotelId());
         boolean vacatePending = isChairAwaitingVacate(chair.hotelId(), chair.chairId());
         boolean liveEtaEnabled = liveOrderEta == null
@@ -257,9 +304,19 @@ public class CustomerPublicApiService {
                 || promoPricing.getHotelConfig(chair.hotelId()).combosHappyHourEnabled();
         List<PromoSchedulePricingService.CouponSummaryDto> coupons = promoPricing == null
                 ? List.of() : promoPricing.listActiveCoupons(chair.hotelId());
+        List<CategoryResponse> categories = localizeCategories(menu, activeLocale, loc);
+        List<MenuItemResponse> items = localizeItems(menu, enrichMenuItems(chair.hotelId(), menu.items()), activeLocale, loc);
+        var f5 = loyaltyService != null
+                ? loyaltyService.resolvePolicy(chair.hotelId())
+                : com.nelja.urqr.common.access.LoyaltyAndWhatsAppService.Feature5Policy.defaults(chair.hotelId());
         return new ChairMenuResponse(menu.hotelName(), chair.hotelId(), chair.chairCode(),
-                menu.categories(), enrichMenuItems(chair.hotelId(), menu.items()), vacatePending,
-                liveEtaEnabled, Instant.now(), combosHappyHourEnabled, coupons);
+                categories, items, vacatePending, liveEtaEnabled, Instant.now(), combosHappyHourEnabled, coupons,
+                langCfg.active(), activeLocale, langCfg.enabledLocales(),
+                langCfg.crossContactDisclaimer(), langCfg.allergyAlertEnabled(),
+                loc.statusLabelsForLocale(activeLocale), loc.allergenLabelsForLocale(activeLocale),
+                loc.spiceLabelsForLocale(activeLocale),
+                f5.loyaltyEnabled(), f5.whatsappReceiptsEnabled(), f5.detailsMode(),
+                f5.pointsPer100Inr(), f5.redeemValuePaisePerPoint(), f5.minRedeemPoints(), f5.maxRedeemPercent());
     }
 
     private List<MenuItemResponse> enrichMenuItems(String hotelId, List<MenuItemResponse> items) {
@@ -325,7 +382,8 @@ public class CustomerPublicApiService {
                     item.available(), item.veg(), item.description(), item.imageUrl(), item.addons(), item.dietaryType(),
                     info == null ? item.kitchenStation() : info.kitchenStation(),
                     info == null ? item.stationLabel() : info.stationLabel(),
-                    prepMin, etaMin, etaMax, promo);
+                    prepMin, etaMin, etaMax, promo, item.englishName(),
+                    item.allergens(), item.spiceLevel(), item.spiceRequired());
         }).toList();
     }
 
@@ -399,6 +457,46 @@ public class CustomerPublicApiService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "One or more menu items are currently unavailable");
         }
+        var loc = localizationOrDefault();
+        var langCfg = loc.extractConfig(hotel.getReceiptDetails());
+        String guestLocale = loc.resolveActiveLocale(request.guestLocale(), langCfg);
+        boolean allergyAlert = Boolean.TRUE.equals(request.allergyAlert()) || clean(request.allergyNote()) != null;
+        String allergyNote = clean(request.allergyNote());
+
+        Map<Integer, String> resolvedSpiceByIndex = new HashMap<>();
+        Map<Integer, String> localizedNameByIndex = new HashMap<>();
+        PublicMenuCacheService.MenuSnapshot cachedMenu = null;
+        if (!"en".equals(guestLocale)) {
+            try {
+                cachedMenu = publicMenus.forHotel(hotel.getId());
+            } catch (Exception ignored) { }
+        }
+        for (int idx = 0; idx < request.items().size(); idx++) {
+            OrderLineRequest input = request.items().get(idx);
+            MenuItem item = menu.get(input.menuItemId());
+            String chosenSpice = null;
+            if (input.spiceLevel() != null && !input.spiceLevel().isBlank()) {
+                try {
+                    chosenSpice = loc.normalizeSpiceLevel(input.spiceLevel());
+                } catch (IllegalArgumentException invalidSpice) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalidSpice.getMessage(), invalidSpice);
+                }
+            }
+            if (item.spiceRequired() && (chosenSpice == null || "NONE".equals(chosenSpice))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "SPICE_SELECTION_REQUIRED:" + item.name());
+            }
+            if (chosenSpice == null || "NONE".equals(chosenSpice)) {
+                chosenSpice = (item.spiceLevel() != null && !item.spiceLevel().isBlank())
+                        ? item.spiceLevel()
+                        : "NONE";
+            }
+            resolvedSpiceByIndex.put(idx, chosenSpice);
+            String localizedName = cachedMenu != null
+                    ? loc.resolveText(item.name(), cachedMenu.itemTranslations().get(item.id()), guestLocale, "name")
+                    : item.name();
+            localizedNameByIndex.put(idx, localizedName);
+        }
         Map<String, List<ConfiguredAddon>> configuredAddons = loadConfiguredAddons(hotel.getId(), uniqueItemIds);
 
         List<CalculatedLine> lines = new ArrayList<>();
@@ -443,7 +541,8 @@ public class CustomerPublicApiService {
                         item, res.quantity(), clean(res.request().notes()),
                         res.buildStoredAddons(), selectedAddons,
                         res.unitPriceSnapshot(),
-                        res.gross(), res.discount(), res.cgst(), res.sgst(), res.vat(), lineTax, res.total()));
+                        res.gross(), res.discount(), res.cgst(), res.sgst(), res.vat(), lineTax, res.total(),
+                        resolvedSpiceByIndex.get(idx), localizedNameByIndex.get(idx)));
             }
             subtotal = priced.grossSubtotal();
             discountTotal = priced.totalDiscount();
@@ -451,10 +550,12 @@ public class CustomerPublicApiService {
             grandTotal = priced.grandTotal();
             appliedCouponCode = priced.appliedCouponCode();
         } else {
-            for (OrderLineRequest input : request.items()) {
+            for (int idx = 0; idx < request.items().size(); idx++) {
+                OrderLineRequest input = request.items().get(idx);
                 MenuItem item = menu.get(input.menuItemId());
                 List<AddonSelection> selectedAddons = resolveAddons(item.id(), input.addons(), configuredAddons);
-                CalculatedLine line = calculate(item, input.quantity(), input.notes(), selectedAddons);
+                CalculatedLine line = calculate(item, input.quantity(), input.notes(), selectedAddons,
+                        resolvedSpiceByIndex.get(idx), localizedNameByIndex.get(idx));
                 lines.add(line);
                 subtotal = subtotal.add(line.gross());
                 discountTotal = discountTotal.add(line.discount());
@@ -464,6 +565,13 @@ public class CustomerPublicApiService {
         }
         if (grandTotal.precision() > 12) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Order total exceeds supported amount");
+        }
+        String sanitizedCustomerName = clean(request.customerName());
+        String sanitizedCustomerPhone = clean(request.customerPhone());
+        if (loyaltyService != null) {
+            var validated = loyaltyService.validateGuestDetails(hotel.getId(), sanitizedCustomerName, sanitizedCustomerPhone);
+            sanitizedCustomerName = validated.customerName();
+            sanitizedCustomerPhone = validated.phoneE164();
         }
         String initialPaymentStatus = grandTotal.signum() == 0 ? "PAID" : "UNPAID";
 
@@ -479,12 +587,14 @@ public class CustomerPublicApiService {
                        tax_total, grand_total, created_by, created_at, updated_at, refund_status,
                        refunded_amount, kitchen_status, kitchen_updated_at, order_source,
                        table_id, chair_id, customer_name, customer_phone, tracking_token_hash,
-                       idempotency_key_hash, idempotency_request_hash)
+                       idempotency_key_hash, idempotency_request_hash,
+                       guest_locale, allergy_alert, allergy_note, loyalty_wallet_id)
                     VALUES (?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, NULL, ?, ?, 'NONE', 0,
-                            'QUEUED', ?, 'QR_CUSTOMER', ?, ?, ?, ?, ?, ?, ?)
+                            'QUEUED', ?, 'QR_CUSTOMER', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, orderId, hotel.getId(), orderNumber, initialPaymentStatus, subtotal, discountTotal, taxTotal, grandTotal,
                     Timestamp.from(createdAt), Timestamp.from(createdAt), Timestamp.from(createdAt), tableId, chairId,
-                    clean(request.customerName()), clean(request.customerPhone()), tokenHash, keyHash, requestHash);
+                    sanitizedCustomerName, sanitizedCustomerPhone, tokenHash, keyHash, requestHash,
+                    guestLocale, allergyAlert, allergyNote, clean(request.loyaltyWalletId()));
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Another order with this Idempotency-Key is being processed", exception);
@@ -513,6 +623,8 @@ public class CustomerPublicApiService {
         kitchenPayload.put("orderNumber", orderNumber);
         kitchenPayload.put("kitchenStatus", "QUEUED");
         kitchenPayload.put("createdAt", createdAt.toString());
+        if (allergyAlert) kitchenPayload.put("allergyAlert", true);
+        if (allergyNote != null) kitchenPayload.put("allergyNote", allergyNote);
         if (tableCode != null) kitchenPayload.put("tableCode", tableCode);
         if (chairCode != null) kitchenPayload.put("chairCode", chairCode);
         kitchenPayload.put("items", eventItems);
@@ -544,13 +656,32 @@ public class CustomerPublicApiService {
 
     @Transactional(readOnly = true)
     public OrderStatusResponse orderStatus(String orderId, String trackingToken) {
+        return orderStatus(orderId, trackingToken, null);
+    }
+
+    @Transactional(readOnly = true)
+    public OrderStatusResponse orderStatus(String orderId, String trackingToken, String requestedLocale) {
         String hotelId = tokens.verifyOrderTrackingToken(orderId, trackingToken);
         CustomerOrder order = findCustomerOrder(hotelId, orderId);
+        Hotel hotel = activeHotel(hotelId);
+        var loc = localizationOrDefault();
+        var langCfg = loc.extractConfig(hotel.getReceiptDetails());
+        String effectiveLocale = loc.resolveActiveLocale(
+                requestedLocale != null && !requestedLocale.isBlank() ? requestedLocale : order.guestLocale(),
+                langCfg);
+        PublicMenuCacheService.MenuSnapshot cachedMenu = null;
+        if (!"en".equals(effectiveLocale)) {
+            try {
+                cachedMenu = publicMenus.forHotel(hotelId);
+            } catch (Exception ignored) { }
+        }
+        final PublicMenuCacheService.MenuSnapshot menuSnapshot = cachedMenu;
         String status = customerVisibleStatus(order.orderStatus(), order.kitchenStatus());
         record OrderItemTaxRow(OrderItemResponse item, BigDecimal cgst, BigDecimal sgst, BigDecimal vat,
                 BigDecimal discount, String kitchenStation) {}
         List<OrderItemTaxRow> rows = jdbc.query("""
                 SELECT order_item.id AS id, order_item.menu_item_id, order_item.name_snapshot,
+                       order_item.localized_name_snapshot, order_item.spice_level,
                        order_item.price_snapshot, order_item.quantity, order_item.customer_note,
                        order_item.kitchen_status, order_item.kitchen_updated_at,
                        order_item.line_total, order_item.addons::text AS addons,
@@ -572,16 +703,28 @@ public class CustomerPublicApiService {
             long lineDiscountPaise = toPaise(discount);
             long lineTotalPaise = toPaise(rs.getBigDecimal("line_total"));
             long preTaxTotalPaise = Math.max(0L, lineTotalPaise - lineCgstPaise - lineSgstPaise - lineVatPaise);
+            String engName = rs.getString("name_snapshot");
+            String menuItemId = rs.getString("menu_item_id");
+            String displayName = engName;
+            if (!"en".equals(effectiveLocale)) {
+                if (menuSnapshot != null && menuSnapshot.itemTranslations().containsKey(menuItemId)) {
+                    displayName = loc.resolveText(engName, menuSnapshot.itemTranslations().get(menuItemId), effectiveLocale, "name");
+                } else {
+                    String storedLoc = rs.getString("localized_name_snapshot");
+                    if (storedLoc != null && !storedLoc.isBlank()) displayName = storedLoc;
+                }
+            }
             return new OrderItemTaxRow(
-                    new OrderItemResponse(rs.getString("id"), rs.getString("menu_item_id"),
-                            rs.getString("name_snapshot"), rs.getInt("quantity"),
+                    new OrderItemResponse(rs.getString("id"), menuItemId,
+                            displayName, rs.getInt("quantity"),
                             toPaise(rs.getBigDecimal("price_snapshot")), lineTotalPaise,
                             rs.getString("customer_note"), readAddons(rs.getString("addons")),
                             rs.getString("kitchen_status"),
                             rs.getTimestamp("kitchen_updated_at") == null
                                     ? null : rs.getTimestamp("kitchen_updated_at").toInstant(),
                             preTaxTotalPaise, lineDiscountPaise, lineCgstPaise, lineSgstPaise, lineVatPaise,
-                            rs.getString("image_url")),
+                            rs.getString("image_url"), null, null, null, null, null, null, null, null,
+                            rs.getString("spice_level"), engName),
                     cgst, sgst, vat, discount, rs.getString("kitchen_station"));
         }, hotelId, orderId);
         List<OrderItemResponse> items = new ArrayList<>(rows.size());
@@ -625,12 +768,39 @@ public class CustomerPublicApiService {
                         it.vatPaise(), it.imageUrl(),
                         info.kitchenStation(), info.stationLabel(), info.basePrepMinutes(),
                         info.etaStatus(), info.etaMinMinutes(), info.etaMaxMinutes(), info.etaLabel(),
-                        info.overdue());
+                        info.overdue(), it.spiceLevel(), it.englishName());
             }).toList();
         }
-        Hotel hotel = activeHotel(hotelId);
         Map<String, Object> receiptDetails = hotel.getReceiptDetails();
         OrderFeedbackRow feedback = loadOrderFeedback(hotelId, orderId);
+        String loyaltyClaimCode = null;
+        Long loyaltyClaimValuePaise = null;
+        String waStatus = null;
+        String waMaskedPhone = null;
+        boolean loyaltyEnabled = false;
+        boolean waEnabled = false;
+        String f5Mode = "OPTIONAL_DETAILS";
+        if (loyaltyService != null) {
+            var pol = loyaltyService.resolvePolicy(hotelId);
+            loyaltyEnabled = pol.loyaltyEnabled();
+            waEnabled = pol.whatsappReceiptsEnabled();
+            f5Mode = pol.detailsMode();
+            List<Map<String, Object>> claims = jdbc.queryForList("""
+                    SELECT claim_code_display, reward_points FROM loyalty_reward_claim
+                     WHERE hotel_id = ? AND order_id = ? AND status = 'ISSUED'
+                     ORDER BY created_at DESC LIMIT 1
+                    """, hotelId, orderId);
+            if (!claims.isEmpty()) {
+                loyaltyClaimCode = (String) claims.getFirst().get("claim_code_display");
+                long pts = ((Number) claims.getFirst().get("reward_points")).longValue();
+                loyaltyClaimValuePaise = pts * pol.redeemValuePaisePerPoint();
+            }
+            var wa = loyaltyService.getWhatsAppStatus(hotelId, orderId, null);
+            if (wa != null) {
+                waStatus = wa.status();
+                waMaskedPhone = wa.maskedPhone();
+            }
+        }
         return new OrderStatusResponse(order.id(), order.orderNumber(), status, status, items,
                 toPaise(order.subtotal()), toPaise(order.taxTotal()), toPaise(order.total()),
                 order.createdAt(), order.updatedAt(), hotel.getName(),
@@ -653,7 +823,11 @@ public class CustomerPublicApiService {
                 etaSummary == null ? null : etaSummary.etaMaxMinutes(),
                 etaSummary == null ? null : etaSummary.etaLabel(),
                 etaSummary != null && etaSummary.overdue(),
-                etaSummary == null ? List.of() : etaSummary.stationProgress());
+                etaSummary == null ? List.of() : etaSummary.stationProgress(),
+                effectiveLocale, order.allergyAlert(), order.allergyNote(),
+                loc.statusLabelsForLocale(effectiveLocale),
+                loyaltyClaimCode, loyaltyClaimValuePaise, waStatus, waMaskedPhone,
+                loyaltyEnabled, waEnabled, f5Mode);
     }
 
     private OrderFeedbackRow loadOrderFeedback(String hotelId, String orderId) {
@@ -697,7 +871,7 @@ public class CustomerPublicApiService {
         parameters.addAll(itemIds);
         List<MenuItem> rows = jdbc.query("""
                 SELECT i.id, i.category_id, i.name, i.price, i.available, i.discount_percent,
-                       i.cgst_rate, i.sgst_rate, i.vat_rate
+                       i.cgst_rate, i.sgst_rate, i.vat_rate, i.spice_level, i.spice_required
                   FROM menu_item i
                   JOIN menu_category c ON c.hotel_id = i.hotel_id AND c.id = i.category_id
                  WHERE i.hotel_id = ? AND i.id IN (%s) AND i.active = TRUE AND c.active = TRUE
@@ -707,7 +881,8 @@ public class CustomerPublicApiService {
                 rs.getString("category_id"), rs.getString("name"), rs.getBigDecimal("price"),
                 rs.getBoolean("available"), false, null, rs.getBigDecimal("cgst_rate"),
                 rs.getBigDecimal("sgst_rate"), rs.getBigDecimal("vat_rate"),
-                rs.getBigDecimal("discount_percent")), parameters.toArray());
+                rs.getBigDecimal("discount_percent"), rs.getString("spice_level"),
+                rs.getBoolean("spice_required")), parameters.toArray());
         Map<String, MenuItem> byId = new HashMap<>();
         rows.forEach(item -> byId.put(item.id(), item));
         return byId;
@@ -804,7 +979,8 @@ public class CustomerPublicApiService {
         List<CustomerOrder> rows = jdbc.query("""
                 SELECT o.id, o.order_number, o.status, o.kitchen_status, o.subtotal, o.tax_total,
                        o.grand_total, o.tracking_token_hash, o.created_at, o.updated_at,
-                       t.table_code, t.label AS table_label, c.chair_code, o.order_type
+                       t.table_code, t.label AS table_label, c.chair_code, o.order_type,
+                       o.guest_locale, o.allergy_alert, o.allergy_note
                   FROM pos_order o
                   LEFT JOIN dining_table t ON t.hotel_id = o.hotel_id AND t.id = o.table_id
                   LEFT JOIN dining_chair c ON c.hotel_id = o.hotel_id AND c.id = o.chair_id
@@ -814,7 +990,10 @@ public class CustomerPublicApiService {
                 rs.getBigDecimal("tax_total"), rs.getBigDecimal("grand_total"),
                 rs.getString("tracking_token_hash"), rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(), rs.getString("table_code"),
-                rs.getString("table_label"), rs.getString("chair_code"), rs.getString("order_type")),
+                rs.getString("table_label"), rs.getString("chair_code"), rs.getString("order_type"),
+                rs.getString("guest_locale"),
+                Boolean.TRUE.equals(rs.getObject("allergy_alert", Boolean.class)),
+                rs.getString("allergy_note")),
                 orderId, hotelId);
         return rows.stream().findFirst().orElseThrow(CustomerPublicApiService::notFound);
     }
@@ -826,13 +1005,14 @@ public class CustomerPublicApiService {
                     INSERT INTO order_item
                       (id, hotel_id, order_id, menu_item_id, name_snapshot, price_snapshot, quantity,
                        discount_amount, tax_cgst, tax_sgst, tax_vat, line_total, created_at,
-                       customer_note, addons)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, clock_timestamp(), ?, ?::jsonb)
+                       customer_note, addons, spice_level, localized_name_snapshot)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, clock_timestamp(), ?, ?::jsonb, ?, ?)
                     """, orderItemId, hotelId, orderId, line.item().id(), line.item().name(),
                     line.unitPriceSnapshot() != null ? line.unitPriceSnapshot() : line.item().price(),
                     line.quantity(), line.discount(), line.cgst(), line.sgst(), line.vat(),
-                    line.total(), clean(line.notes()), objectMapper.writeValueAsString(
-                            line.addons() == null ? List.of() : line.addons()));
+                    line.total(), clean(line.notes()),
+                    objectMapper.writeValueAsString(line.addons() == null ? List.of() : line.addons()),
+                    line.spiceLevel(), line.localizedNameSnapshot());
             for (AddonSelection addon : line.addonSelections()) {
                 jdbc.update("""
                         INSERT INTO order_item_addon
@@ -904,7 +1084,7 @@ public class CustomerPublicApiService {
     }
 
     private static CalculatedLine calculate(MenuItem item, int quantity, String notes,
-            List<AddonSelection> addons) {
+            List<AddonSelection> addons, String spiceLevel, String localizedNameSnapshot) {
         List<AddonSelection> selected = addons == null ? List.of() : List.copyOf(addons);
         BigDecimal addonUnitTotal = selected.stream().map(AddonSelection::priceDelta)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -920,7 +1100,8 @@ public class CustomerPublicApiService {
         BigDecimal total = money(taxable.add(cgst).add(sgst).add(vat));
         return new CalculatedLine(item, quantity, clean(notes),
                 selected.stream().map(AddonSelection::name).toList(), selected, unitSnapshot,
-                gross, discount, cgst, sgst, vat, cgst.add(sgst).add(vat), total);
+                gross, discount, cgst, sgst, vat, cgst.add(sgst).add(vat), total,
+                spiceLevel, localizedNameSnapshot);
     }
 
     private static BigDecimal percent(BigDecimal amount, BigDecimal rate) {
@@ -1007,11 +1188,17 @@ public class CustomerPublicApiService {
     private record MenuCategory(String id, String name) { }
     private record MenuItem(String id, String categoryId, String name, BigDecimal price, boolean available,
             boolean vegetarian, String description, BigDecimal cgstRate, BigDecimal sgstRate,
-            BigDecimal vatRate, BigDecimal discountPercent) {
+            BigDecimal vatRate, BigDecimal discountPercent, String spiceLevel, boolean spiceRequired) {
+        private MenuItem(String id, String categoryId, String name, BigDecimal price, boolean available,
+                boolean vegetarian, String description, BigDecimal cgstRate, BigDecimal sgstRate,
+                BigDecimal vatRate, BigDecimal discountPercent) {
+            this(id, categoryId, name, price, available, vegetarian, description, cgstRate, sgstRate,
+                    vatRate, discountPercent, "NONE", false);
+        }
         private MenuItem(String id, String categoryId, String name, BigDecimal price, boolean available,
                 boolean vegetarian, String description, BigDecimal cgstRate, BigDecimal sgstRate) {
             this(id, categoryId, name, price, available, vegetarian, description, cgstRate, sgstRate,
-                    BigDecimal.ZERO, BigDecimal.ZERO);
+                    BigDecimal.ZERO, BigDecimal.ZERO, "NONE", false);
         }
     }
     private record ConfiguredAddon(UUID id, String name, BigDecimal priceDelta, boolean active, boolean available) { }
@@ -1019,14 +1206,15 @@ public class CustomerPublicApiService {
     private record CalculatedLine(MenuItem item, int quantity, String notes, List<String> addons,
             List<AddonSelection> addonSelections, BigDecimal unitPriceSnapshot,
             BigDecimal gross, BigDecimal discount, BigDecimal cgst,
-            BigDecimal sgst, BigDecimal vat, BigDecimal tax, BigDecimal total) { }
+            BigDecimal sgst, BigDecimal vat, BigDecimal tax, BigDecimal total,
+            String spiceLevel, String localizedNameSnapshot) { }
     private record ExistingOrder(String id, String orderNumber, Instant createdAt, BigDecimal subtotal,
             BigDecimal taxTotal, BigDecimal total, String trackingTokenHash, String requestHash) { }
     private record OrderFeedbackRow(int rating, List<String> tags, Instant createdAt) { }
     private record CustomerOrder(String id, String orderNumber, String orderStatus, String kitchenStatus,
             BigDecimal subtotal, BigDecimal taxTotal, BigDecimal total, String trackingTokenHash,
             Instant createdAt, Instant updatedAt, String tableCode, String tableLabel, String chairCode,
-            String orderType) { }
+            String orderType, String guestLocale, boolean allergyAlert, String allergyNote) { }
 
     public record ActiveChairOrderSummary(String orderId, String orderNumber, String orderSource, String status,
             String kitchenStatus, String paymentStatus, Instant createdAt, String trackingToken) { }
@@ -1035,11 +1223,126 @@ public class CustomerPublicApiService {
     private record ChairActiveOrderRow(String orderId, String orderNumber, String orderSource, String status,
             String kitchenStatus, String paymentStatus, Instant createdAt, String trackingTokenHash) { }
 
+    private com.nelja.urqr.common.access.MenuLocalizationService localizationOrDefault() {
+        return localization != null
+                ? localization
+                : new com.nelja.urqr.common.access.MenuLocalizationService(objectMapper);
+    }
+
+    private List<CategoryResponse> localizeCategories(
+            PublicMenuCacheService.MenuSnapshot menu,
+            String locale,
+            com.nelja.urqr.common.access.MenuLocalizationService loc) {
+        if (menu.categories() == null) return List.of();
+        return menu.categories().stream().map(cat -> new CategoryResponse(
+                cat.id(),
+                loc.resolveText(cat.name(), menu.categoryTranslations().get(cat.id()), locale, "name"),
+                cat.name())).toList();
+    }
+
+    private List<MenuItemResponse> localizeItems(
+            PublicMenuCacheService.MenuSnapshot menu,
+            List<MenuItemResponse> enriched,
+            String locale,
+            com.nelja.urqr.common.access.MenuLocalizationService loc) {
+        if (enriched == null || enriched.isEmpty()) return List.of();
+        Map<String, List<String>> itemAllergensById = new HashMap<>();
+        for (MenuItemResponse it : enriched) {
+            itemAllergensById.put(it.id(), it.allergens() == null ? List.of() : it.allergens());
+        }
+        return enriched.stream().map(item -> {
+            Map<String, Map<String, String>> tr = menu.itemTranslations().get(item.id());
+            String localizedName = loc.resolveText(
+                    item.englishName() != null ? item.englishName() : item.name(), tr, locale, "name");
+            String localizedDesc = loc.resolveText(item.description(), tr, locale, "description");
+            List<MenuAddonResponse> localizedAddons = item.addons() == null ? List.of()
+                    : item.addons().stream().map(ad -> {
+                        String adEng = ad.englishName() != null ? ad.englishName() : ad.name();
+                        String adName = loc.resolveText(adEng, menu.addonTranslations().get(ad.id()), locale, "name");
+                        return new MenuAddonResponse(ad.id(), adName, ad.priceDeltaPaise(), ad.available(),
+                                ad.sortOrder(), ad.allergens(), adEng);
+                    }).toList();
+            List<String> combinedAllergens = item.allergens() == null ? List.of() : new ArrayList<>(item.allergens());
+            PromoSchedulePricingService.ItemPromoEvaluation promo = item.promo();
+            if (promo != null && promo.isCombo()) {
+                List<PromoSchedulePricingService.ComboComponentPreview> locReq = promo.comboComponents() == null
+                        ? List.of()
+                        : promo.comboComponents().stream().map(c -> {
+                            combinedAllergens.addAll(itemAllergensById.getOrDefault(c.menuItemId(), List.of()));
+                            String cName = loc.resolveText(c.name(), menu.itemTranslations().get(c.menuItemId()),
+                                    locale, "name");
+                            return new PromoSchedulePricingService.ComboComponentPreview(
+                                    c.menuItemId(), cName, c.kitchenStation(), c.prepTimeMinutes(), c.available());
+                        }).toList();
+                List<PromoSchedulePricingService.ComboChoiceGroupView> locGroups = promo.comboChoiceGroups() == null
+                        ? List.of()
+                        : promo.comboChoiceGroups().stream().map(g -> {
+                            List<PromoSchedulePricingService.ComboChoiceOptionView> locOpts = g.options() == null
+                                    ? List.of()
+                                    : g.options().stream().map(o -> {
+                                        combinedAllergens.addAll(
+                                                itemAllergensById.getOrDefault(o.menuItemId(), List.of()));
+                                        String oLabel = loc.resolveText(o.label(),
+                                                menu.itemTranslations().get(o.menuItemId()), locale, "name");
+                                        return new PromoSchedulePricingService.ComboChoiceOptionView(
+                                                o.menuItemId(), oLabel, o.priceDeltaPaise(), o.available(),
+                                                o.kitchenStation(), o.prepTimeMinutes());
+                                    }).toList();
+                            return new PromoSchedulePricingService.ComboChoiceGroupView(
+                                    g.id(), g.label(), g.required(), locOpts);
+                        }).toList();
+                promo = new PromoSchedulePricingService.ItemPromoEvaluation(
+                        promo.itemId(), promo.promoApplied(), promo.promoSource(), promo.promoBadge(),
+                        promo.discountScope(), promo.basePricePaise(), promo.effectiveUnitPricePaise(),
+                        promo.promoSavingsPaise(), promo.happyHourEndsAt(), promo.maxPromoQtyPerOrder(),
+                        promo.scheduleStatus(), promo.scheduleLabel(), promo.orderable(),
+                        promo.unavailableReason(), promo.isCombo(), locReq, locGroups, promo.promoLabel());
+            }
+            List<String> distinctAllergens = combinedAllergens.stream().distinct().toList();
+            return new MenuItemResponse(
+                    item.id(), item.categoryId(), localizedName, item.pricePaise(), item.cgstRate(),
+                    item.sgstRate(), item.available(), item.veg(), localizedDesc, item.imageUrl(),
+                    localizedAddons, item.dietaryType(), item.kitchenStation(), item.stationLabel(),
+                    item.prepTimeMinutes(), item.etaMinMinutes(), item.etaMaxMinutes(), promo,
+                    item.englishName() != null ? item.englishName() : item.name(),
+                    distinctAllergens, item.spiceLevel(), item.spiceRequired());
+        }).toList();
+    }
+
     public record MenuResponse(String hotelName, String hotelCode, String tableCode, String tableLabel,
             List<CategoryResponse> categories, List<MenuItemResponse> items, String chairCode,
             Boolean liveEtaEnabled, Instant serverTime,
-            Boolean combosHappyHourEnabled, List<PromoSchedulePricingService.CouponSummaryDto> coupons)
+            Boolean combosHappyHourEnabled, List<PromoSchedulePricingService.CouponSummaryDto> coupons,
+            Boolean multilingualEnabled, String activeLocale, List<String> enabledLocales,
+            String crossContactDisclaimer, Boolean allergyAlertEnabled,
+            Map<String, String> statusLabels, Map<String, String> allergenLabels,
+            Map<String, String> spiceLabels,
+            Boolean loyaltyEnabled, Boolean whatsappReceiptsEnabled, String loyaltyCustomerDetailsMode,
+            Integer loyaltyPointsPer100Inr, Long loyaltyRedeemValuePaisePerPoint,
+            Long loyaltyMinRedeemPoints, Integer loyaltyMaxRedeemPercent)
             implements java.io.Serializable {
+        public MenuResponse(String hotelName, String hotelCode, String tableCode, String tableLabel,
+                List<CategoryResponse> categories, List<MenuItemResponse> items, String chairCode,
+                Boolean liveEtaEnabled, Instant serverTime,
+                Boolean combosHappyHourEnabled, List<PromoSchedulePricingService.CouponSummaryDto> coupons,
+                Boolean multilingualEnabled, String activeLocale, List<String> enabledLocales,
+                String crossContactDisclaimer, Boolean allergyAlertEnabled,
+                Map<String, String> statusLabels, Map<String, String> allergenLabels,
+                Map<String, String> spiceLabels) {
+            this(hotelName, hotelCode, tableCode, tableLabel, categories, items, chairCode,
+                    liveEtaEnabled, serverTime, combosHappyHourEnabled, coupons,
+                    multilingualEnabled, activeLocale, enabledLocales, crossContactDisclaimer,
+                    allergyAlertEnabled, statusLabels, allergenLabels, spiceLabels,
+                    Boolean.TRUE, Boolean.TRUE, "OPTIONAL_DETAILS", 5, 100L, 10L, 100);
+        }
+        public MenuResponse(String hotelName, String hotelCode, String tableCode, String tableLabel,
+                List<CategoryResponse> categories, List<MenuItemResponse> items, String chairCode,
+                Boolean liveEtaEnabled, Instant serverTime,
+                Boolean combosHappyHourEnabled, List<PromoSchedulePricingService.CouponSummaryDto> coupons) {
+            this(hotelName, hotelCode, tableCode, tableLabel, categories, items, chairCode,
+                    liveEtaEnabled, serverTime, combosHappyHourEnabled, coupons,
+                    Boolean.TRUE, "en", List.of("en"), null, Boolean.TRUE, Map.of(), Map.of(), Map.of());
+        }
         public MenuResponse(String hotelName, String hotelCode, String tableCode, String tableLabel,
                 List<CategoryResponse> categories, List<MenuItemResponse> items, String chairCode,
                 Boolean liveEtaEnabled, Instant serverTime) {
@@ -1134,8 +1437,37 @@ public class CustomerPublicApiService {
     public record ChairMenuResponse(String hotelName, String hotelCode, String chairCode,
             List<CategoryResponse> categories, List<MenuItemResponse> items, boolean vacatePending,
             Boolean liveEtaEnabled, Instant serverTime,
-            Boolean combosHappyHourEnabled, List<PromoSchedulePricingService.CouponSummaryDto> coupons)
+            Boolean combosHappyHourEnabled, List<PromoSchedulePricingService.CouponSummaryDto> coupons,
+            Boolean multilingualEnabled, String activeLocale, List<String> enabledLocales,
+            String crossContactDisclaimer, Boolean allergyAlertEnabled,
+            Map<String, String> statusLabels, Map<String, String> allergenLabels,
+            Map<String, String> spiceLabels,
+            Boolean loyaltyEnabled, Boolean whatsappReceiptsEnabled, String loyaltyCustomerDetailsMode,
+            Integer loyaltyPointsPer100Inr, Long loyaltyRedeemValuePaisePerPoint,
+            Long loyaltyMinRedeemPoints, Integer loyaltyMaxRedeemPercent)
             implements java.io.Serializable {
+        public ChairMenuResponse(String hotelName, String hotelCode, String chairCode,
+                List<CategoryResponse> categories, List<MenuItemResponse> items, boolean vacatePending,
+                Boolean liveEtaEnabled, Instant serverTime,
+                Boolean combosHappyHourEnabled, List<PromoSchedulePricingService.CouponSummaryDto> coupons,
+                Boolean multilingualEnabled, String activeLocale, List<String> enabledLocales,
+                String crossContactDisclaimer, Boolean allergyAlertEnabled,
+                Map<String, String> statusLabels, Map<String, String> allergenLabels,
+                Map<String, String> spiceLabels) {
+            this(hotelName, hotelCode, chairCode, categories, items, vacatePending,
+                    liveEtaEnabled, serverTime, combosHappyHourEnabled, coupons,
+                    multilingualEnabled, activeLocale, enabledLocales, crossContactDisclaimer,
+                    allergyAlertEnabled, statusLabels, allergenLabels, spiceLabels,
+                    Boolean.TRUE, Boolean.TRUE, "OPTIONAL_DETAILS", 5, 100L, 10L, 100);
+        }
+        public ChairMenuResponse(String hotelName, String hotelCode, String chairCode,
+                List<CategoryResponse> categories, List<MenuItemResponse> items, boolean vacatePending,
+                Boolean liveEtaEnabled, Instant serverTime,
+                Boolean combosHappyHourEnabled, List<PromoSchedulePricingService.CouponSummaryDto> coupons) {
+            this(hotelName, hotelCode, chairCode, categories, items, vacatePending,
+                    liveEtaEnabled, serverTime, combosHappyHourEnabled, coupons,
+                    Boolean.TRUE, "en", List.of("en"), null, Boolean.TRUE, Map.of(), Map.of(), Map.of());
+        }
         public ChairMenuResponse(String hotelName, String hotelCode, String chairCode,
                 List<CategoryResponse> categories, List<MenuItemResponse> items, boolean vacatePending,
                 Boolean liveEtaEnabled, Instant serverTime) {
@@ -1153,13 +1485,29 @@ public class CustomerPublicApiService {
                     Boolean.TRUE, null, Boolean.TRUE, List.of());
         }
     }
-    public record CategoryResponse(String id, String name) implements java.io.Serializable { }
+    public record CategoryResponse(String id, String name, String englishName) implements java.io.Serializable {
+        public CategoryResponse(String id, String name) {
+            this(id, name, name);
+        }
+    }
     public record MenuItemResponse(String id, String categoryId, String name, long pricePaise,
             BigDecimal cgstRate, BigDecimal sgstRate, boolean available, boolean veg, String description,
             String imageUrl, List<MenuAddonResponse> addons, String dietaryType,
             String kitchenStation, String stationLabel, Integer prepTimeMinutes,
             Integer etaMinMinutes, Integer etaMaxMinutes,
-            PromoSchedulePricingService.ItemPromoEvaluation promo) implements java.io.Serializable {
+            PromoSchedulePricingService.ItemPromoEvaluation promo,
+            String englishName, List<String> allergens, String spiceLevel, boolean spiceRequired)
+            implements java.io.Serializable {
+        public MenuItemResponse(String id, String categoryId, String name, long pricePaise,
+                BigDecimal cgstRate, BigDecimal sgstRate, boolean available, boolean veg, String description,
+                String imageUrl, List<MenuAddonResponse> addons, String dietaryType,
+                String kitchenStation, String stationLabel, Integer prepTimeMinutes,
+                Integer etaMinMinutes, Integer etaMaxMinutes,
+                PromoSchedulePricingService.ItemPromoEvaluation promo) {
+            this(id, categoryId, name, pricePaise, cgstRate, sgstRate, available, veg, description,
+                    imageUrl, addons, dietaryType, kitchenStation, stationLabel, prepTimeMinutes,
+                    etaMinMinutes, etaMaxMinutes, promo, name, List.of(), "NONE", false);
+        }
         public MenuItemResponse(String id, String categoryId, String name, long pricePaise,
                 BigDecimal cgstRate, BigDecimal sgstRate, boolean available, boolean veg, String description,
                 String imageUrl, List<MenuAddonResponse> addons, String dietaryType,
@@ -1187,15 +1535,32 @@ public class CustomerPublicApiService {
                     dietaryType, null, null, null, null, null, null);
         }
     }
-    public record MenuAddonResponse(String id, String name, long priceDeltaPaise, boolean available, int sortOrder)
-            implements java.io.Serializable { }
+    public record MenuAddonResponse(String id, String name, long priceDeltaPaise, boolean available, int sortOrder,
+            List<String> allergens, String englishName)
+            implements java.io.Serializable {
+        public MenuAddonResponse(String id, String name, long priceDeltaPaise, boolean available, int sortOrder) {
+            this(id, name, priceDeltaPaise, available, sortOrder, List.of(), name);
+        }
+    }
     public record CreateOrderRequest(
             @NotEmpty @Size(max = 100) List<@NotNull @Valid OrderLineRequest> items,
             @Size(max = 120) String customerName,
             @Size(max = 32) @Pattern(regexp = "[0-9+(). -]{5,32}") String customerPhone,
-            @Size(max = 24) String couponCode) {
+            @Size(max = 24) String couponCode,
+            @Size(max = 16) String guestLocale,
+            Boolean allergyAlert,
+            @Size(max = 500) String allergyNote,
+            @Size(max = 96) String loyaltyWalletId) {
         public CreateOrderRequest(List<OrderLineRequest> items, String customerName, String customerPhone) {
-            this(items, customerName, customerPhone, null);
+            this(items, customerName, customerPhone, null, null, null, null, null);
+        }
+        public CreateOrderRequest(List<OrderLineRequest> items, String customerName, String customerPhone,
+                String couponCode) {
+            this(items, customerName, customerPhone, couponCode, null, null, null, null);
+        }
+        public CreateOrderRequest(List<OrderLineRequest> items, String customerName, String customerPhone,
+                String couponCode, String guestLocale, Boolean allergyAlert, String allergyNote) {
+            this(items, customerName, customerPhone, couponCode, guestLocale, allergyAlert, allergyNote, null);
         }
     }
     public record OrderLineRequest(
@@ -1204,9 +1569,14 @@ public class CustomerPublicApiService {
             @Size(max = 500) String notes,
             @Size(max = 20) List<@NotBlank @Size(max = 80) String> addons,
             Map<String, String> comboSelections,
-            Long expectedUnitPricePaise) {
+            Long expectedUnitPricePaise,
+            @Size(max = 16) String spiceLevel) {
         public OrderLineRequest(String menuItemId, int quantity, String notes, List<String> addons) {
-            this(menuItemId, quantity, notes, addons, null, null);
+            this(menuItemId, quantity, notes, addons, null, null, null);
+        }
+        public OrderLineRequest(String menuItemId, int quantity, String notes, List<String> addons,
+                Map<String, String> comboSelections, Long expectedUnitPricePaise) {
+            this(menuItemId, quantity, notes, addons, comboSelections, expectedUnitPricePaise, null);
         }
     }
     public record OrderCreatedResponse(String orderId, String orderNumber, String trackingToken,
@@ -1231,7 +1601,19 @@ public class CustomerPublicApiService {
             Long sgstPaise, Long vatPaise, String imageUrl,
             String kitchenStation, String stationLabel, Integer basePrepMinutes,
             String etaStatus, Integer etaMinMinutes, Integer etaMaxMinutes, String etaLabel,
-            Boolean overdue) {
+            Boolean overdue, String spiceLevel, String englishName) {
+        public OrderItemResponse(String id, String menuItemId, String name, int quantity,
+                long unitPricePaise, long lineTotalPaise, String notes, List<String> addons, String kitchenStatus,
+                Instant kitchenUpdatedAt, Long preTaxTotalPaise, Long discountPaise, Long cgstPaise,
+                Long sgstPaise, Long vatPaise, String imageUrl,
+                String kitchenStation, String stationLabel, Integer basePrepMinutes,
+                String etaStatus, Integer etaMinMinutes, Integer etaMaxMinutes, String etaLabel,
+                Boolean overdue) {
+            this(id, menuItemId, name, quantity, unitPricePaise, lineTotalPaise, notes, addons, kitchenStatus,
+                    kitchenUpdatedAt, preTaxTotalPaise, discountPaise, cgstPaise, sgstPaise, vatPaise, imageUrl,
+                    kitchenStation, stationLabel, basePrepMinutes, etaStatus, etaMinMinutes, etaMaxMinutes,
+                    etaLabel, overdue, null, name);
+        }
         public OrderItemResponse(String id, String menuItemId, String name, int quantity,
                 long unitPricePaise, long lineTotalPaise, String notes, List<String> addons) {
             this(id, menuItemId, name, quantity, unitPricePaise, lineTotalPaise, notes, addons,
@@ -1273,7 +1655,49 @@ public class CustomerPublicApiService {
             Boolean payAtCounterEnabled,
             Boolean liveEtaEnabled, Instant serverTime, String etaStatus, Integer etaMinMinutes,
             Integer etaMaxMinutes, String etaLabel, Boolean etaOverdue,
-            List<LiveOrderEtaService.StationProgressSummary> stationProgress) {
+            List<LiveOrderEtaService.StationProgressSummary> stationProgress,
+            String guestLocale, Boolean allergyAlert, String allergyNote, Map<String, String> statusLabels,
+            String loyaltyClaimCode, Long loyaltyClaimValuePaise, String whatsappStatus,
+            String whatsappMaskedPhone, Boolean loyaltyEnabled, Boolean whatsappReceiptsEnabled,
+            String loyaltyCustomerDetailsMode) {
+        public OrderStatusResponse(String orderId, String orderNumber, String status, String kitchenStatus,
+                List<OrderItemResponse> items, long subtotalPaise, long taxPaise, long totalPaise,
+                Instant createdAt, Instant updatedAt, String hotelName, String tableCode, String tableLabel,
+                Long cgstPaise, Long sgstPaise, Long vatPaise, Long discountPaise,
+                String hotelGstin, String hotelAddress, String hotelPhone, String chairCode,
+                Integer feedbackRating, List<String> feedbackTags, Instant feedbackCreatedAt,
+                String receiptHeader, String receiptFooter, Boolean selfCheckoutEnabled,
+                Boolean payAtCounterEnabled,
+                Boolean liveEtaEnabled, Instant serverTime, String etaStatus, Integer etaMinMinutes,
+                Integer etaMaxMinutes, String etaLabel, Boolean etaOverdue,
+                List<LiveOrderEtaService.StationProgressSummary> stationProgress,
+                String guestLocale, Boolean allergyAlert, String allergyNote, Map<String, String> statusLabels) {
+            this(orderId, orderNumber, status, kitchenStatus, items, subtotalPaise, taxPaise, totalPaise,
+                    createdAt, updatedAt, hotelName, tableCode, tableLabel, cgstPaise, sgstPaise, vatPaise,
+                    discountPaise, hotelGstin, hotelAddress, hotelPhone, chairCode, feedbackRating, feedbackTags,
+                    feedbackCreatedAt, receiptHeader, receiptFooter, selfCheckoutEnabled, payAtCounterEnabled,
+                    liveEtaEnabled, serverTime, etaStatus, etaMinMinutes, etaMaxMinutes, etaLabel, etaOverdue,
+                    stationProgress, guestLocale, allergyAlert, allergyNote, statusLabels,
+                    null, null, null, null, Boolean.FALSE, Boolean.FALSE, "OPTIONAL_DETAILS");
+        }
+        public OrderStatusResponse(String orderId, String orderNumber, String status, String kitchenStatus,
+                List<OrderItemResponse> items, long subtotalPaise, long taxPaise, long totalPaise,
+                Instant createdAt, Instant updatedAt, String hotelName, String tableCode, String tableLabel,
+                Long cgstPaise, Long sgstPaise, Long vatPaise, Long discountPaise,
+                String hotelGstin, String hotelAddress, String hotelPhone, String chairCode,
+                Integer feedbackRating, List<String> feedbackTags, Instant feedbackCreatedAt,
+                String receiptHeader, String receiptFooter, Boolean selfCheckoutEnabled,
+                Boolean payAtCounterEnabled,
+                Boolean liveEtaEnabled, Instant serverTime, String etaStatus, Integer etaMinMinutes,
+                Integer etaMaxMinutes, String etaLabel, Boolean etaOverdue,
+                List<LiveOrderEtaService.StationProgressSummary> stationProgress) {
+            this(orderId, orderNumber, status, kitchenStatus, items, subtotalPaise, taxPaise, totalPaise,
+                    createdAt, updatedAt, hotelName, tableCode, tableLabel, cgstPaise, sgstPaise, vatPaise,
+                    discountPaise, hotelGstin, hotelAddress, hotelPhone, chairCode, feedbackRating, feedbackTags,
+                    feedbackCreatedAt, receiptHeader, receiptFooter, selfCheckoutEnabled, payAtCounterEnabled,
+                    liveEtaEnabled, serverTime, etaStatus, etaMinMinutes, etaMaxMinutes, etaLabel, etaOverdue,
+                    stationProgress, "en", Boolean.FALSE, null, Map.of());
+        }
         public OrderStatusResponse(String orderId, String orderNumber, String status, String kitchenStatus,
                 List<OrderItemResponse> items, long subtotalPaise, long taxPaise, long totalPaise,
                 Instant createdAt, Instant updatedAt, String hotelName, String tableCode, String tableLabel,
