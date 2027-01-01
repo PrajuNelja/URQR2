@@ -1,7 +1,7 @@
 // src/components/SideBar/PosSidebar.tsx
 import "../../styles/PosNavigation.css";
 import { useEffect, useState } from "react";
-import { Armchair, ChefHat, Tag, Users, Utensils, UtensilsCrossed } from "lucide-react";
+import { Armchair, ChefHat, Settings, Tag, Users, Utensils, UtensilsCrossed } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { PosIcon } from "../Icons/PosIcon";
@@ -243,6 +243,19 @@ export function PosSidebar({
             >
               <ChefHat size={19} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
               <span>Kitchen</span>
+            </Link>
+          )}
+          {canAccessManagerPos && (
+            <Link
+              className="dashboard-nav-link"
+              to={"/pos/settings" as "/pos/billing"}
+              aria-label="Settings"
+              title="Settings"
+              activeProps={{ className: "dashboard-nav-link dashboard-nav-link--active", "aria-current": "page" }}
+              activeOptions={{ exact: true, includeSearch: false }}
+            >
+              <Settings size={19} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
+              <span>Settings</span>
             </Link>
           )}
         </nav>
