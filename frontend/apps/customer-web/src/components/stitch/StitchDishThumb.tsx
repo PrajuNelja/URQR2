@@ -50,8 +50,7 @@ export function StitchDishThumb({
       loading={size === "hero" ? "eager" : "lazy"}
       decoding="async"
       onError={() => setFailedSourceKey(sourceKey)}
-      style={{ objectFit: "fill", objectPosition: "center" }}
-      className={`block object-contain object-center ${className}`}
+      className={`block h-full w-full object-cover object-center ${className}`}
     />
   );
 }
