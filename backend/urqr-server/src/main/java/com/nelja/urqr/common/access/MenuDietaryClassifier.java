@@ -18,6 +18,37 @@ public final class MenuDietaryClassifier {
 
     private MenuDietaryClassifier() { }
 
+    public static String normalizeDietaryType(String raw, String categoryName, String itemName) {
+        if (raw != null && !raw.isBlank()) {
+            String clean = raw.trim().toUpperCase(Locale.ROOT).replace('-', '_');
+            if ("ALL".equals(clean) || "VEG".equals(clean) || "EGG".equals(clean)
+                    || "NON_VEG".equals(clean) || "JAIN".equals(clean)) {
+                return clean;
+            }
+        }
+        String cleanItem = itemName == null ? "" : itemName.trim().toLowerCase(Locale.ROOT);
+        if (cleanItem.contains("jain")) {
+            return "JAIN";
+        }
+        if (Pattern.compile("\\b(eggs?|omelets?|omelettes?)\\b", Pattern.CASE_INSENSITIVE).matcher(cleanItem).find()
+                && !Pattern.compile("\\b(chicken|mutton|fish|prawns?|meat|beef|pork|lamb|seafood)\\b", Pattern.CASE_INSENSITIVE)
+                        .matcher(cleanItem).find()) {
+            return "EGG";
+        }
+        return isVegetarian(categoryName, itemName) ? "VEG" : "NON_VEG";
+    }
+
+    public static boolean isVegetarianDietaryType(String dietaryType, String categoryName, String itemName) {
+        String normalized = normalizeDietaryType(dietaryType, categoryName, itemName);
+        if ("VEG".equals(normalized) || "JAIN".equals(normalized)) {
+            return true;
+        }
+        if ("EGG".equals(normalized) || "NON_VEG".equals(normalized)) {
+            return false;
+        }
+        return isVegetarian(categoryName, itemName);
+    }
+
     public static boolean isVegetarian(String categoryName, String itemName) {
         String cleanItem = itemName == null ? "" : itemName.trim().toLowerCase(Locale.ROOT);
         String cleanCategory = categoryName == null ? "" : categoryName.trim().toLowerCase(Locale.ROOT);
