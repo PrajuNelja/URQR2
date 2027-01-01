@@ -111,7 +111,9 @@ public class WaiterPaymentSelectionService {
                     throw new ResponseStatusException(HttpStatus.CONFLICT,
                             "Order must be SERVED before payment");
                 }
-                BigDecimal due = row.grandTotal().subtract(row.paidAmount());
+                BigDecimal due = row.grandTotal()
+                        .subtract(row.paidAmount())
+                        .subtract(BigDecimal.valueOf(row.loyaltyAppliedPaise(), 2));
                 if (due.signum() > 0) {
                     totalDuePaise += due.movePointRight(2).longValueExact();
                     orderNumbers.add(row.orderNumber());
@@ -217,7 +219,7 @@ public class WaiterPaymentSelectionService {
         }
         return jdbc.query("""
                 SELECT o.id, o.order_number, o.order_source, o.chair_id, o.status, o.kitchen_status,
-                       o.payment_status, o.grand_total,
+                       o.payment_status, o.grand_total, o.loyalty_applied_paise,
                        COALESCE((SELECT SUM(p.amount) FROM payment p
                                   WHERE p.hotel_id = o.hotel_id AND p.order_id = o.id
                                     AND p.refund_status = 'NONE'), 0) AS paid_amount
@@ -233,7 +235,8 @@ public class WaiterPaymentSelectionService {
                         rs.getString("kitchen_status"),
                         rs.getString("payment_status"),
                         rs.getBigDecimal("grand_total"),
-                        rs.getBigDecimal("paid_amount")),
+                        rs.getBigDecimal("paid_amount"),
+                        rs.getLong("loyalty_applied_paise")),
                 params);
     }
 
@@ -372,7 +375,8 @@ public class WaiterPaymentSelectionService {
             String kitchenStatus,
             String paymentStatus,
             BigDecimal grandTotal,
-            BigDecimal paidAmount) { }
+            BigDecimal paidAmount,
+            long loyaltyAppliedPaise) { }
 
     public record WaiterSelectionSnapshot(
             String mode,

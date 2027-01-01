@@ -55,6 +55,7 @@ public class ChairSplitBillService {
     private final GuestPaymentSettlement settlement;
     private final ObjectMapper objectMapper;
     private final HotelEntitlementService entitlements;
+    private final com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService;
 
     @Autowired
     public ChairSplitBillService(
@@ -66,7 +67,8 @@ public class ChairSplitBillService {
             PaymentGatewayClient paymentGateway,
             GuestPaymentSettlement settlement,
             ObjectMapper objectMapper,
-            HotelEntitlementService entitlements) {
+            HotelEntitlementService entitlements,
+            @Autowired(required = false) com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService) {
         this.jdbc = jdbc;
         this.hotels = hotels;
         this.rls = rls;
@@ -76,6 +78,20 @@ public class ChairSplitBillService {
         this.settlement = settlement;
         this.objectMapper = objectMapper;
         this.entitlements = entitlements;
+        this.loyaltyService = loyaltyService;
+    }
+
+    public ChairSplitBillService(
+            JdbcTemplate jdbc,
+            HotelRepository hotels,
+            HotelRlsContext rls,
+            PublicTableTokenService tokens,
+            PublicChairTokenService chairTokens,
+            PaymentGatewayClient paymentGateway,
+            GuestPaymentSettlement settlement,
+            ObjectMapper objectMapper,
+            HotelEntitlementService entitlements) {
+        this(jdbc, hotels, rls, tokens, chairTokens, paymentGateway, settlement, objectMapper, entitlements, null);
     }
 
     /** Used by ChairOccupiedDialog & DevPayment when resolving hotel for a chair code. */
@@ -412,13 +428,43 @@ public class ChairSplitBillService {
         if (loyaltyAppliedPaise < 0 || loyaltyAppliedPaise > shareGrossPaise) {
             throw bad("Loyalty deduction must be between 0 and the share amount");
         }
-        long netPayablePaise = shareGrossPaise - loyaltyAppliedPaise;
+        String validatedFriendPhone = request.customerPhone();
+        String validatedFriendName = request.customerName();
+        if (loyaltyService != null) {
+            var friendDetails = loyaltyService.validateGuestDetails(
+                    hotelId, request.customerName(), request.customerPhone());
+            validatedFriendPhone = friendDetails.phoneE164();
+            validatedFriendName = friendDetails.customerName();
+        }
+        String groupId = "gpi_" + idempotencyDigest.substring(0, 36);
+        String resolvedWalletId = request.loyaltyWalletId();
+        if (loyaltyAppliedPaise > 0) {
+            if (loyaltyService == null || resolvedWalletId == null || resolvedWalletId.isBlank()) {
+                throw bad("Loyalty wallet is required to redeem points on split share");
+            }
+            var lock = loyaltyService.reservePointsForCheckout(
+                    hotelId,
+                    resolvedWalletId,
+                    shareGrossPaise,
+                    loyaltyAppliedPaise,
+                    request.otpChallengeId(),
+                    orders.isEmpty() ? null : orders.getFirst().id(),
+                    groupId,
+                    idempotencyDigest);
+            loyaltyAppliedPaise = lock.discountPaise();
+        } else if (loyaltyService != null && validatedFriendPhone != null) {
+            var wallet = loyaltyService.getOrCreatePhoneWallet(hotelId, validatedFriendPhone, validatedFriendName);
+            resolvedWalletId = wallet.walletId();
+        } else if (loyaltyService != null && request.anonymousToken() != null && !request.anonymousToken().isBlank()) {
+            resolvedWalletId = loyaltyService.getOrCreateAnonymousWallet(hotelId, request.anonymousToken())
+                    .wallet().walletId();
+        }
+        long netPayablePaise = Math.max(0L, shareGrossPaise - loyaltyAppliedPaise);
 
         if (netPayablePaise > 0 && netPayablePaise < MIN_ONLINE_GATEWAY_PAISE && ("UPI".equals(method) || "CARD".equals(method))) {
             throw bad("Online UPI/Card split share must be at least ₹1.00; pay via Cash or use Pay Remaining Balance.");
         }
 
-        String groupId = "gpi_" + idempotencyDigest.substring(0, 36);
         String effectiveMethod = netPayablePaise == 0 ? "ZERO" : method;
         String effectiveMode = payAllRemaining ? "CUSTOM" : requestedMode;
         Instant expiresAt = Instant.now().plus("CASH".equals(effectiveMethod) ? SPLIT_CASH_TTL : SPLIT_PENDING_TTL);
@@ -480,7 +526,11 @@ public class ChairSplitBillService {
         }
 
         if (netPayablePaise == 0) {
-            // ₹0 share covered by discount/loyalty: mark session mode locked / settled cleanly (Scenario 1.21).
+            // ₹0 share covered by discount/loyalty: confirm locked redemption cleanly (Scenario 1.21 & 5.16).
+            if (loyaltyService != null && resolvedWalletId != null) {
+                loyaltyService.confirmLockedRedemptionOnPaid(hotelId, resolvedWalletId,
+                        orders.isEmpty() ? null : orders.getFirst().id(), groupId);
+            }
             reconcileSessionStatusAfterSettlement(hotelId, session.id(), ctx.chairId());
             publishSplitUpdated(hotelId, ctx.chairCode(), orders.getFirst().id(), "ZERO_SHARE_SETTLED");
             return toShareResponse(hotelId, findShareById(hotelId, groupId));
@@ -622,6 +672,19 @@ public class ChairSplitBillService {
         if (group.splitSessionId() != null) {
             reconcileSessionStatusAfterSettlement(hotelId, group.splitSessionId(), group.chairId());
         }
+        if (loyaltyService != null) {
+            String primaryOrderId = chairOrders.isEmpty() ? allocations.getFirst().orderId() : chairOrders.getFirst().id();
+            List<String> lockedWallets = jdbc.queryForList("""
+                    SELECT DISTINCT wallet_id FROM loyalty_transaction
+                     WHERE hotel_id = ? AND payment_group_id = ? AND tx_type = 'LOCK' AND status = 'ACTIVE'
+                    """, String.class, hotelId, groupId);
+            for (String wId : lockedWallets) {
+                loyaltyService.confirmLockedRedemptionOnPaid(hotelId, wId, primaryOrderId, groupId);
+            }
+            loyaltyService.onOrderSettledPaid(hotelId, primaryOrderId, groupId,
+                    lockedWallets.isEmpty() ? null : lockedWallets.getFirst(),
+                    null, null, group.amountPaise(), null);
+        }
         if (group.chairId() != null && !chairOrders.isEmpty()) {
             String chairCode = resolveChairCode(hotelId, group.chairId());
             if (chairCode != null) {
@@ -636,6 +699,15 @@ public class ChairSplitBillService {
     public void releaseOnSplitPaymentFailure(String hotelId, String groupId) {
         GroupShareRow group = findShareByIdForUpdate(hotelId, groupId);
         if (group == null) return;
+        if (loyaltyService != null) {
+            List<String> lockedWallets = jdbc.queryForList("""
+                    SELECT DISTINCT wallet_id FROM loyalty_transaction
+                     WHERE hotel_id = ? AND payment_group_id = ? AND tx_type = 'LOCK' AND status = 'ACTIVE'
+                    """, String.class, hotelId, groupId);
+            for (String wId : lockedWallets) {
+                loyaltyService.releaseLockedRedemption(hotelId, wId, null, groupId);
+            }
+        }
         releaseUnitClaimsForGroup(hotelId, groupId);
         clearOrderReservationForGroup(hotelId, groupId);
         if (group.chairId() != null) {
@@ -1793,7 +1865,25 @@ public class ChairSplitBillService {
             Long loyaltyAppliedPaise,
             Boolean payAllRemaining,
             Boolean acknowledgeHeldItems,
-            List<UnitSelectionInput> units) { }
+            List<UnitSelectionInput> units,
+            String loyaltyWalletId,
+            String otpChallengeId,
+            String customerName,
+            String customerPhone,
+            String anonymousToken) {
+        public CreateSplitShareRequest(
+                String splitMode,
+                String method,
+                Integer totalShares,
+                Long customAmountPaise,
+                Long loyaltyAppliedPaise,
+                Boolean payAllRemaining,
+                Boolean acknowledgeHeldItems,
+                List<UnitSelectionInput> units) {
+            this(splitMode, method, totalShares, customAmountPaise, loyaltyAppliedPaise, payAllRemaining,
+                    acknowledgeHeldItems, units, null, null, null, null, null);
+        }
+    }
 
     public record SplitAccessResponse(String chairCode, boolean splitAvailable, String splitJoinToken,
             long remainingDuePaise, long grandTotalPaise) { }
