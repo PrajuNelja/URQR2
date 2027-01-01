@@ -28,6 +28,8 @@ export const dailySalesReportSchema = z.object({
   cgst: z.number().nonnegative().optional(),
   sgst: z.number().nonnegative().optional(),
   vat: z.number().nonnegative().optional(),
+  loyaltyRedeemedAmount: z.number().nonnegative().optional(),
+  loyaltyRedeemedOrderCount: z.number().int().nonnegative().optional(),
   paymentBreakdown: z.array(paymentBreakdownItemSchema).nullish(),
 });
 
@@ -44,6 +46,8 @@ export const analyticsSummarySchema = z.object({
   sgst: z.number().optional(),
   taxableBase: z.number().optional(),
   exemptSales: z.number().optional(),
+  loyaltyRedeemedAmount: z.number().nonnegative().optional(),
+  loyaltyRedeemedOrderCount: z.number().int().nonnegative().optional(),
   businessDate: z.string().optional(),
   currency: z.string().optional(),
   startsAt: z.string().optional(),
@@ -83,6 +87,8 @@ export function mapDailySalesToAnalyticsSummary(
     totalTaxCollected: report.totalTaxCollected ?? 0,
     cgst: report.cgst ?? 0,
     sgst: report.sgst ?? 0,
+    loyaltyRedeemedAmount: report.loyaltyRedeemedAmount ?? 0,
+    loyaltyRedeemedOrderCount: report.loyaltyRedeemedOrderCount ?? 0,
     businessDate: report.businessDate,
     currency: report.currency,
     startsAt: report.startsAt,
