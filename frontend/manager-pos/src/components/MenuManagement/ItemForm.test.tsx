@@ -61,6 +61,10 @@ describe("ItemForm", () => {
         available: true,
         discountPercent: 10,
         addons: [],
+        allergens: [],
+        spiceLevel: "NONE",
+        spiceRequired: false,
+        translations: {},
       });
     });
   });
@@ -120,6 +124,10 @@ describe("ItemForm", () => {
         available: true,
         discountPercent: 5,
         addons: [],
+        allergens: [],
+        spiceLevel: "NONE",
+        spiceRequired: false,
+        translations: {},
       });
     });
   });
@@ -555,6 +563,10 @@ describe("ItemForm", () => {
         available: false,
         discountPercent: 15,
         addons: [],
+        allergens: [],
+        spiceLevel: "NONE",
+        spiceRequired: false,
+        translations: {},
       });
     });
   });

@@ -16,6 +16,11 @@ import {
   StaffChairSplitStatusCard,
 } from "../../../components/Dashboard/StaffChairSplitStatusCard";
 import { formatInr, type OrderView } from "../../Table_Management/Types/Orders";
+import {
+  claimStaffReceiptCode,
+  lookupStaffLoyalty,
+  type StaffWalletView,
+} from "../../../lib/loyaltyStaffApi";
 import { formatWaiterFloorChairLabel } from "../Config/WaiterTabletFloorStatusConfig";
 import {
   WAITER_THEME,
@@ -100,6 +105,52 @@ export function WaiterTabletPaymentPanel({
   onBack,
   onConfirm,
 }: WaiterTabletPaymentPanelProps) {
+  const [loyaltyQuery, setLoyaltyQuery] = useState("");
+  const [loyaltyClaimCode, setLoyaltyClaimCode] = useState("");
+  const [loyaltyWallet, setLoyaltyWallet] = useState<StaffWalletView | null>(null);
+  const [loyaltyMsg, setLoyaltyMsg] = useState<string | null>(null);
+  const [loyaltyBusy, setLoyaltyBusy] = useState(false);
+
+  const handleStaffLoyaltyLookup = async () => {
+    const q = loyaltyQuery.trim();
+    if (!q || loyaltyBusy) return;
+    setLoyaltyBusy(true);
+    setLoyaltyMsg(null);
+    try {
+      const found = await lookupStaffLoyalty(
+        q.toUpperCase().startsWith("URQR-") ? { rewardKey: q.toUpperCase() } : { phone: q },
+      );
+      setLoyaltyWallet(found);
+      if (!found) setLoyaltyMsg("No loyalty wallet found.");
+    } catch {
+      setLoyaltyMsg("Unable to look up loyalty wallet.");
+    } finally {
+      setLoyaltyBusy(false);
+    }
+  };
+
+  const handleStaffClaimCode = async () => {
+    const code = loyaltyClaimCode.trim().toUpperCase();
+    if (!code || loyaltyBusy) return;
+    setLoyaltyBusy(true);
+    setLoyaltyMsg(null);
+    try {
+      const res = await claimStaffReceiptCode({
+        claimCode: code,
+        walletId: loyaltyWallet?.walletId,
+        phone: loyaltyQuery.trim() && !loyaltyQuery.trim().toUpperCase().startsWith("URQR-")
+          ? loyaltyQuery.trim()
+          : undefined,
+      });
+      setLoyaltyWallet(res.wallet);
+      setLoyaltyClaimCode("");
+      setLoyaltyMsg(`Credited +${res.creditedPoints} pts to wallet (${res.wallet.publicRewardKey ?? "OK"}).`);
+    } catch {
+      setLoyaltyMsg("Invalid, expired, or already claimed reward code.");
+    } finally {
+      setLoyaltyBusy(false);
+    }
+  };
   const resolvedRequestedMode: CustomerBillSettlementMode | null =
     customerRequestedMode ?? null;
   const [activeTab, setActiveTab] = useState<"collect" | "split">(
@@ -511,6 +562,58 @@ export function WaiterTabletPaymentPanel({
             onChange={(next) => onCardDetailsChange?.(next)}
           />
         )}
+
+        {/* Feature 5: Staff Loyalty Wallet Lookup & 1-Time Receipt Claim QR/Code */}
+        <div
+          data-testid="waiter-loyalty-box"
+          className="p-3 rounded-2xl bg-[#FAF3E6] dark:bg-[#2E241C] border border-[#E6DEC8] dark:border-[#43352A] space-y-2 text-xs"
+        >
+          <div className="font-bold text-[#5C3D26] dark:text-[#F5EEE0] flex items-center justify-between gap-2">
+            <span>Loyalty Wallet &amp; Receipt Code</span>
+            {loyaltyWallet && (
+              <span className="font-mono text-[#2A7B46]">
+                {loyaltyWallet.availablePoints} pts (₹{(loyaltyWallet.availableValuePaise / 100).toFixed(0)})
+              </span>
+            )}
+          </div>
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={loyaltyQuery}
+              onChange={(e) => setLoyaltyQuery(e.target.value)}
+              placeholder="Mobile or URQR-RWD-..."
+              className="flex-1 px-2.5 py-1.5 rounded-lg border border-[#E6DEC8] bg-[#FFFDF9] text-[11.5px] text-[#2B1F17] outline-none"
+            />
+            <button
+              type="button"
+              disabled={!loyaltyQuery.trim() || loyaltyBusy}
+              onClick={() => void handleStaffLoyaltyLookup()}
+              className="px-2.5 py-1.5 rounded-lg bg-[#5C3D26] text-white text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+            >
+              Lookup
+            </button>
+          </div>
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={loyaltyClaimCode}
+              onChange={(e) => setLoyaltyClaimCode(e.target.value)}
+              placeholder="Receipt code URQR-XX-XXXX"
+              className="flex-1 px-2.5 py-1.5 rounded-lg border border-[#E6DEC8] bg-[#FFFDF9] text-[11.5px] font-mono text-[#2B1F17] outline-none"
+            />
+            <button
+              type="button"
+              disabled={!loyaltyClaimCode.trim() || loyaltyBusy}
+              onClick={() => void handleStaffClaimCode()}
+              className="px-2.5 py-1.5 rounded-lg border border-[#8A5634] text-[#8A5634] bg-[#FFFDF9] text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+            >
+              Claim
+            </button>
+          </div>
+          {loyaltyMsg && (
+            <p className="text-[11px] font-semibold text-[#5C3D26] m-0">{loyaltyMsg}</p>
+          )}
+        </div>
         </>
         )}
       </div>

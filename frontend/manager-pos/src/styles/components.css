@@ -2438,7 +2438,7 @@
   .urqr-billing-category-scroll { width: 100%; overflow-x: auto; scrollbar-width: none; }
   .urqr-billing-category-scroll::-webkit-scrollbar { display: none; }
 
-  .urqr-billing-screen .urqr-billing-tabs { display: flex !important; flex-wrap: nowrap !important; gap: 8px; margin: 0 !important; padding: 2px 0 8px !important; width: max-content; min-width: 100%; }
+  .urqr-billing-screen .urqr-billing-tabs { display: flex !important; flex-wrap: wrap !important; gap: 8px; margin: 0 !important; padding: 2px 0 8px !important; width: 100%; }
   .urqr-billing-screen .urqr-billing-tabs [role="tab"] { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; height: 34px; padding: 0 16px !important; border: 1px solid var(--bill-border) !important; border-radius: 9999px !important; box-shadow: none !important; background: #fff !important; color: var(--bill-dark) !important; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
   .urqr-billing-screen .urqr-billing-tabs [role="tab"]:hover:not([aria-selected="true"]) { border-color: var(--bill-primary) !important; background: #FAF3E6 !important; color: var(--bill-dark) !important; }
   .urqr-billing-screen .urqr-billing-tabs [aria-selected="true"] { border-color: var(--bill-primary) !important; background: var(--bill-primary) !important; color: white !important; font-weight: 700; }
