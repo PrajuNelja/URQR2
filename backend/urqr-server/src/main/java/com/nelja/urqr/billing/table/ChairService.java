@@ -41,11 +41,14 @@ public class ChairService implements WaiterChairSubscriptionProvider {
     private final HotelRlsContext rls;
     private final JdbcTemplate jdbc;
     private final WaiterChairAssignmentGuard waiterAssignments;
+    private final com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService;
 
     @org.springframework.beans.factory.annotation.Autowired
     public ChairService(DiningChairRepository chairs, HotelRepository hotels,
             StaffUserRepository users, RoleRepository roles, HotelRlsContext rls, JdbcTemplate jdbc,
-            WaiterChairAssignmentGuard waiterAssignments) {
+            WaiterChairAssignmentGuard waiterAssignments,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService) {
         this.chairs = chairs;
         this.hotels = hotels;
         this.users = users;
@@ -53,12 +56,19 @@ public class ChairService implements WaiterChairSubscriptionProvider {
         this.rls = rls;
         this.jdbc = jdbc;
         this.waiterAssignments = waiterAssignments;
+        this.loyaltyService = loyaltyService;
+    }
+
+    public ChairService(DiningChairRepository chairs, HotelRepository hotels,
+            StaffUserRepository users, RoleRepository roles, HotelRlsContext rls, JdbcTemplate jdbc,
+            WaiterChairAssignmentGuard waiterAssignments) {
+        this(chairs, hotels, users, roles, rls, jdbc, waiterAssignments, null);
     }
 
     /** Compatibility constructor for existing focused service tests. */
     public ChairService(DiningChairRepository chairs, HotelRepository hotels,
             StaffUserRepository users, RoleRepository roles, HotelRlsContext rls, JdbcTemplate jdbc) {
-        this(chairs, hotels, users, roles, rls, jdbc, new WaiterChairAssignmentGuard(jdbc));
+        this(chairs, hotels, users, roles, rls, jdbc, new WaiterChairAssignmentGuard(jdbc), null);
     }
 
     @Transactional
@@ -431,6 +441,9 @@ public class ChairService implements WaiterChairSubscriptionProvider {
                        updated_at = NOW()
                  WHERE hotel_id = ? AND id = ?
                 """, hotelId, chair.getId());
+        if (loyaltyService != null) {
+            loyaltyService.clearTemporaryChairPiiOnVacate(hotelId, chair.getId());
+        }
         return new LiveChairStatusDto(chair.getId(), chair.getChairCode(), chair.isActive(),
                 "FREE", null, null, null, null, null, 0, null, null, Instant.now());
     }

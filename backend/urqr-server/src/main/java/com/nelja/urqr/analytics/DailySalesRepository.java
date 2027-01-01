@@ -68,14 +68,25 @@ public interface DailySalesRepository extends Repository<com.nelja.urqr.billing.
                 WHERE p.hotel_id = :hotel AND p.refund_status = 'REFUNDED'
                   AND p.refunded_at >= :startAt AND p.refunded_at < :endAt
             ),
+            loyalty_summary AS (
+                SELECT COALESCE(ROUND(SUM(lt.amount_paise) / 100.0, 2), 0) AS loyalty_redeemed_amount,
+                       COUNT(DISTINCT lt.order_id) AS loyalty_redeemed_order_count
+                FROM loyalty_transaction lt
+                WHERE lt.hotel_id = :hotel
+                  AND lt.tx_type = 'REDEEM'
+                  AND lt.status = 'APPLIED'
+                  AND lt.created_at >= :startAt AND lt.created_at < :endAt
+            ),
             summary AS (
                 SELECT ps.total_payments, ps.paid_order_count,
                        ts.total_tax_collected, ts.cgst, ts.sgst, ts.vat,
-                       cs.cancelled_orders, rs.refunded_amount
+                       cs.cancelled_orders, rs.refunded_amount,
+                       ls.loyalty_redeemed_amount, ls.loyalty_redeemed_order_count
                 FROM paid_summary ps
                 CROSS JOIN tax_summary ts
                 CROSS JOIN cancelled_summary cs
                 CROSS JOIN refund_summary rs
+                CROSS JOIN loyalty_summary ls
             )
             SELECT s.total_payments AS "totalPayments",
                    s.paid_order_count AS "ordersWithPayments",
@@ -85,6 +96,8 @@ public interface DailySalesRepository extends Repository<com.nelja.urqr.billing.
                    s.vat AS "vat",
                    s.cancelled_orders AS "cancelledOrders",
                    s.refunded_amount AS "refundedAmount",
+                   s.loyalty_redeemed_amount AS "loyaltyRedeemedAmount",
+                   s.loyalty_redeemed_order_count AS "loyaltyRedeemedOrderCount",
                    ms.method AS "method",
                    COALESCE(ms.amount, 0) AS "methodAmount",
                    COALESCE(ms.order_count, 0) AS "methodOrderCount"
@@ -105,6 +118,8 @@ public interface DailySalesRepository extends Repository<com.nelja.urqr.billing.
         BigDecimal getVat();
         long getCancelledOrders();
         BigDecimal getRefundedAmount();
+        BigDecimal getLoyaltyRedeemedAmount();
+        long getLoyaltyRedeemedOrderCount();
         String getMethod();
         BigDecimal getMethodAmount();
         long getMethodOrderCount();

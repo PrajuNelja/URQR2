@@ -65,6 +65,7 @@ public class PosOrderService {
     private final GatewayRefundPort gatewayRefund;
     private final LiveOrderEtaService liveOrderEta;
     private final PromoSchedulePricingService promoPricing;
+    private final com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService;
     private final OrderCalculationEngine calculation = new OrderCalculationEngine();
     private static final SecureRandom STAFF_LOCK_RANDOM = new SecureRandom();
 
@@ -73,7 +74,7 @@ public class PosOrderService {
             HotelRepository hotels, AuditService audit, OutboxWriter outbox, JdbcTemplate jdbc,
             BusinessIdGenerator ids) {
         this(orders, lines, menu, categories, payments, receipts, hotels, audit, outbox, jdbc, ids,
-                new WaiterChairAssignmentGuard(jdbc), (GatewayRefundPort) null, null, null);
+                new WaiterChairAssignmentGuard(jdbc), (GatewayRefundPort) null, null, null, null);
     }
 
     public PosOrderService(OrderRepository orders, OrderItemRepository lines, MenuItemRepository menu,
@@ -81,7 +82,7 @@ public class PosOrderService {
             HotelRepository hotels, AuditService audit, OutboxWriter outbox, JdbcTemplate jdbc,
             BusinessIdGenerator ids, WaiterChairAssignmentGuard waiterAssignments) {
         this(orders, lines, menu, categories, payments, receipts, hotels, audit, outbox, jdbc, ids,
-                waiterAssignments, (GatewayRefundPort) null, null, null);
+                waiterAssignments, (GatewayRefundPort) null, null, null, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -91,10 +92,11 @@ public class PosOrderService {
             BusinessIdGenerator ids, WaiterChairAssignmentGuard waiterAssignments,
             org.springframework.beans.factory.ObjectProvider<GatewayRefundPort> gatewayRefundProvider,
             @org.springframework.beans.factory.annotation.Autowired(required = false) LiveOrderEtaService liveOrderEta,
-            @org.springframework.beans.factory.annotation.Autowired(required = false) PromoSchedulePricingService promoPricing) {
+            @org.springframework.beans.factory.annotation.Autowired(required = false) PromoSchedulePricingService promoPricing,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService) {
         this(orders, lines, menu, categories, payments, receipts, hotels, audit, outbox, jdbc, ids,
                 waiterAssignments, gatewayRefundProvider == null ? null : gatewayRefundProvider.getIfAvailable(),
-                liveOrderEta, promoPricing);
+                liveOrderEta, promoPricing, loyaltyService);
     }
 
     public PosOrderService(OrderRepository orders, OrderItemRepository lines, MenuItemRepository menu,
@@ -103,7 +105,7 @@ public class PosOrderService {
             BusinessIdGenerator ids, WaiterChairAssignmentGuard waiterAssignments,
             GatewayRefundPort gatewayRefund) {
         this(orders, lines, menu, categories, payments, receipts, hotels, audit, outbox, jdbc, ids,
-                waiterAssignments, gatewayRefund, null, null);
+                waiterAssignments, gatewayRefund, null, null, null);
     }
 
     public PosOrderService(OrderRepository orders, OrderItemRepository lines, MenuItemRepository menu,
@@ -112,7 +114,7 @@ public class PosOrderService {
             BusinessIdGenerator ids, WaiterChairAssignmentGuard waiterAssignments,
             GatewayRefundPort gatewayRefund, LiveOrderEtaService liveOrderEta) {
         this(orders, lines, menu, categories, payments, receipts, hotels, audit, outbox, jdbc, ids,
-                waiterAssignments, gatewayRefund, liveOrderEta, null);
+                waiterAssignments, gatewayRefund, liveOrderEta, null, null);
     }
 
     public PosOrderService(OrderRepository orders, OrderItemRepository lines, MenuItemRepository menu,
@@ -121,6 +123,17 @@ public class PosOrderService {
             BusinessIdGenerator ids, WaiterChairAssignmentGuard waiterAssignments,
             GatewayRefundPort gatewayRefund, LiveOrderEtaService liveOrderEta,
             PromoSchedulePricingService promoPricing) {
+        this(orders, lines, menu, categories, payments, receipts, hotels, audit, outbox, jdbc, ids,
+                waiterAssignments, gatewayRefund, liveOrderEta, promoPricing, null);
+    }
+
+    public PosOrderService(OrderRepository orders, OrderItemRepository lines, MenuItemRepository menu,
+            MenuCategoryRepository categories, PaymentRepository payments, ReceiptRepository receipts,
+            HotelRepository hotels, AuditService audit, OutboxWriter outbox, JdbcTemplate jdbc,
+            BusinessIdGenerator ids, WaiterChairAssignmentGuard waiterAssignments,
+            GatewayRefundPort gatewayRefund, LiveOrderEtaService liveOrderEta,
+            PromoSchedulePricingService promoPricing,
+            com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService) {
         this.orders = orders;
         this.lines = lines;
         this.menu = menu;
@@ -136,6 +149,7 @@ public class PosOrderService {
         this.gatewayRefund = gatewayRefund;
         this.liveOrderEta = liveOrderEta;
         this.promoPricing = promoPricing;
+        this.loyaltyService = loyaltyService;
     }
 
     /** Order, lines, any initial payments, audit, and outbox row commit as one unit. */
@@ -164,6 +178,15 @@ public class PosOrderService {
     @CacheEvict(cacheNames = "dailySales", allEntries = true)
     public OrderView create(String hotelId, String userId, List<LineInput> inputs, List<PaymentInput> initialPayments,
             String tableCode, String orderType, String chairCode, String callerRole, String couponCode) {
+        return create(hotelId, userId, inputs, initialPayments, tableCode, orderType, chairCode, callerRole, couponCode,
+                null, null, null, null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @CacheEvict(cacheNames = "dailySales", allEntries = true)
+    public OrderView create(String hotelId, String userId, List<LineInput> inputs, List<PaymentInput> initialPayments,
+            String tableCode, String orderType, String chairCode, String callerRole, String couponCode,
+            Boolean allergyAlert, String allergyNote, String customerName, String customerPhone) {
         validateLines(inputs);
         String normalizedTableCode = normalizeTableCode(tableCode);
         String normalizedChairCode = normalizeChairCode(chairCode);
@@ -188,23 +211,33 @@ public class PosOrderService {
         if ("WAITER".equalsIgnoreCase(roleName(callerRole))) {
             newOrder.setOrderSource("WAITER");
         }
+        String cleanNote = allergyNote == null || allergyNote.isBlank() ? null : allergyNote.trim();
+        newOrder.setAllergyDetails(Boolean.TRUE.equals(allergyAlert) || cleanNote != null, cleanNote);
+        if (customerName != null && !customerName.isBlank()) {
+            newOrder.setCustomerName(customerName.trim());
+        }
+        if (customerPhone != null && !customerPhone.isBlank()) {
+            newOrder.setCustomerPhone(customerPhone.trim());
+        }
         if (chair != null) {
             newOrder.setDiningChair(chair.id(), chair.chairCode());
             // Preserve the guest's entered name across waiter-added rounds for the same active chair session.
-            List<String> existingNames = jdbc.query("""
-                    SELECT customer_name
-                      FROM pos_order
-                     WHERE hotel_id = ? AND chair_id = ?
-                       AND status <> 'CANCELLED'
-                       AND (status = 'OPEN' OR payment_status <> 'PAID')
-                       AND customer_name IS NOT NULL
-                       AND BTRIM(customer_name) <> ''
-                     ORDER BY created_at DESC, id DESC
-                     LIMIT 1
-                    """, (rs, rowNum) -> rs.getString("customer_name"), hotelId, chair.id());
-            if (!existingNames.isEmpty() && existingNames.getFirst() != null
-                    && !existingNames.getFirst().isBlank()) {
-                newOrder.setCustomerName(existingNames.getFirst().trim());
+            if (newOrder.getCustomerName() == null || newOrder.getCustomerName().isBlank()) {
+                List<String> existingNames = jdbc.query("""
+                        SELECT customer_name
+                          FROM pos_order
+                         WHERE hotel_id = ? AND chair_id = ?
+                           AND status <> 'CANCELLED'
+                           AND (status = 'OPEN' OR payment_status <> 'PAID')
+                           AND customer_name IS NOT NULL
+                           AND BTRIM(customer_name) <> ''
+                         ORDER BY created_at DESC, id DESC
+                         LIMIT 1
+                        """, (rs, rowNum) -> rs.getString("customer_name"), hotelId, chair.id());
+                if (!existingNames.isEmpty() && existingNames.getFirst() != null
+                        && !existingNames.getFirst().isBlank()) {
+                    newOrder.setCustomerName(existingNames.getFirst().trim());
+                }
             }
         }
         else if (normalizedTableCode != null) newOrder.setDiningTable(tableId, normalizedTableCode);
@@ -240,6 +273,8 @@ public class PosOrderService {
         kitchenPayload.put("tableCode", normalizedTableCode);
         kitchenPayload.put("chairCode", chair == null ? null : chair.chairCode());
         kitchenPayload.put("orderType", normalizedOrderType);
+        if (order.isAllergyAlert()) kitchenPayload.put("allergyAlert", true);
+        if (order.getAllergyNote() != null) kitchenPayload.put("allergyNote", order.getAllergyNote());
         outbox.enqueue(hotelId, "KITCHEN_ORDER_CREATED", "Order", order.getId(), kitchenPayload);
         if (chair != null) {
             List<String> existingChairOrderIds = jdbc.query("""
@@ -633,6 +668,9 @@ public class PosOrderService {
         if (liveOrderEta != null) {
             liveOrderEta.onOrderCancelled(hotelId, id);
         }
+        if (loyaltyService != null) {
+            loyaltyService.onOrderRefundedOrCancelled(hotelId, id);
+        }
         return get(hotelId, id);
     }
 
@@ -850,7 +888,12 @@ public class PosOrderService {
         money(amount, "Payment amount");
         BigDecimal paid = payments.sumAmount(hotelId, orderId);
         BigDecimal writeOff = order.getWriteOffAmount() != null ? order.getWriteOffAmount() : BigDecimal.ZERO.setScale(2);
-        BigDecimal outstanding = order.getGrandTotal().subtract(paid).subtract(writeOff).max(BigDecimal.ZERO.setScale(2));
+        BigDecimal loyaltyCredit = BigDecimal.valueOf(order.getLoyaltyAppliedPaise(), 2);
+        BigDecimal outstanding = order.getGrandTotal()
+                .subtract(paid)
+                .subtract(writeOff)
+                .subtract(loyaltyCredit)
+                .max(BigDecimal.ZERO.setScale(2));
         if (amount.compareTo(outstanding) > 0) {
             throw bad("Payment exceeds the outstanding order balance of " + outstanding.toPlainString());
         }
@@ -863,7 +906,7 @@ public class PosOrderService {
             throw conflict("Payment reference number already recorded");
         }
         BigDecimal total = paid.add(amount);
-        if (total.add(writeOff).compareTo(order.getGrandTotal()) >= 0) {
+        if (total.add(writeOff).add(loyaltyCredit).compareTo(order.getGrandTotal()) >= 0) {
             order.setPaymentStatus(PaymentStatus.PAID);
             order.complete();
             orders.save(order);
@@ -1091,6 +1134,8 @@ public class PosOrderService {
                         item.getName(), res.unitPriceSnapshot(), res.quantity(), res.discount(),
                         res.cgst(), res.sgst(), res.vat(), res.total(),
                         cleanItemNote(res.request().notes()), res.buildStoredAddons());
+                String reqSpice = idx < inputs.size() ? inputs.get(idx).spiceLevel() : null;
+                orderItem.setSpiceLevel(resolveLineSpiceLevel(item, reqSpice));
                 OrderItem previous = previousLinesByMenuId.get(item.getId());
                 if (previous != null) {
                     orderItem.setKitchenProgress(previous.getKitchenStatus(), previous.getKitchenUpdatedAt());
@@ -1122,6 +1167,7 @@ public class PosOrderService {
                 OrderItem orderItem = new OrderItem(orderItemId, hotelId, order.getId(), item.getId(),
                         item.getName(), item.getPrice().add(addonUnitDelta), input.quantity(), line.discount(),
                         line.cgst(), line.sgst(), line.vat(), line.total(), cleanItemNote(input.notes()), addonNames);
+                orderItem.setSpiceLevel(resolveLineSpiceLevel(item, input.spiceLevel()));
                 OrderItem previous = previousLinesByMenuId.get(item.getId());
                 if (previous != null) {
                     orderItem.setKitchenProgress(previous.getKitchenStatus(), previous.getKitchenUpdatedAt());
@@ -1349,6 +1395,39 @@ public class PosOrderService {
         String chairCode = resolveOrderChairCode(order);
         if (chairCode != null) payload.put("chairCode", chairCode);
         outbox.enqueue(hotelId, "ORDER_PAID", "Order", order.getId(), payload);
+        if (loyaltyService != null) {
+            long netPaidPaise = order.getGrandTotal() == null
+                    ? 0L
+                    : Math.max(0L, order.getGrandTotal().movePointRight(2).longValue() - order.getLoyaltyAppliedPaise());
+            var settledLoyalty = loyaltyService.onOrderSettledPaid(
+                    hotelId,
+                    order.getId(),
+                    null,
+                    order.getLoyaltyWalletId(),
+                    order.getCustomerPhone(),
+                    order.getCustomerName(),
+                    netPaidPaise,
+                    null);
+            if (order.getCustomerPhone() != null && !order.getCustomerPhone().isBlank()) {
+                String receiptNo = receipts.findByHotelIdAndOrderId(hotelId, order.getId())
+                        .map(Receipt::getReceiptNumber).orElse("BILL-" + order.getId());
+                loyaltyService.enqueueWhatsAppReceipt(hotelId, order.getId(), null, receiptNo, order.getCustomerPhone());
+            }
+            if (settledLoyalty.receiptClaimCode() != null) {
+                attachClaimCodeToReceiptSnapshot(hotelId, order.getId(), settledLoyalty.receiptClaimCode());
+            }
+        }
+    }
+
+    private void attachClaimCodeToReceiptSnapshot(String hotelId, String orderId,
+            com.nelja.urqr.common.access.LoyaltyAndWhatsAppService.ReceiptClaimCodeView claim) {
+        receipts.findByHotelIdAndOrderId(hotelId, orderId).ifPresent(receipt -> {
+            Map<String, Object> snap = new LinkedHashMap<>(receipt.getSnapshot());
+            snap.put("loyaltyEarnCode", claim.claimCode());
+            snap.put("loyaltyRewardPoints", claim.rewardPoints());
+            snap.put("loyaltyRewardValuePaise", claim.rewardValuePaise());
+            receipts.save(new Receipt(receipt.getId(), hotelId, orderId, receipt.getReceiptNumber(), snap));
+        });
     }
 
     private String resolveOrderChairCode(Order order) {
@@ -1602,9 +1681,11 @@ public class PosOrderService {
         BigDecimal rawPaid = payments.sumAmount(order.getHotelId(), order.getId());
         BigDecimal paidAmount = rawPaid != null ? rawPaid : BigDecimal.ZERO.setScale(2);
         BigDecimal writeOffAmount = order.getWriteOffAmount() != null ? order.getWriteOffAmount() : BigDecimal.ZERO.setScale(2);
+        BigDecimal loyaltyCredit = BigDecimal.valueOf(order.getLoyaltyAppliedPaise(), 2);
         BigDecimal balanceDue = order.getGrandTotal()
                 .subtract(paidAmount)
                 .subtract(writeOffAmount)
+                .subtract(loyaltyCredit)
                 .max(BigDecimal.ZERO.setScale(2));
         return new OrderView(order.getId(), order.getOrderNumber(), order.getStatus(), order.getPaymentStatus(),
                 paymentMethod,
@@ -1615,14 +1696,35 @@ public class PosOrderService {
                         item.getPriceSnapshot(), item.getQuantity(), item.getDiscountAmount(), item.getTaxCgst(),
                         item.getTaxSgst(), item.getTaxVat(), item.getLineTotal(), item.getKitchenStatus(),
                         item.getCancelReason(), item.getCancelledAt(),
-                        item.getAddons() == null ? List.of() : item.getAddons())).toList(), openCashDrawer,
+                        item.getAddons() == null ? List.of() : item.getAddons(),
+                        item.getSpiceLevel())).toList(), openCashDrawer,
                 order.getRefundStatus(), order.getRefundedAmount(), order.getTableId(), tableCode,
                 order.getOrderSource(), order.getKitchenStatus(), order.getCustomerName(), order.getCustomerPhone(),
                 paidAmount, balanceDue, chairCode,
                 feedback == null ? null : feedback.rating(),
                 feedback == null ? List.of() : feedback.tags(),
                 feedback == null ? null : feedback.createdAt(),
-                order.getVacatedAt());
+                order.getVacatedAt(),
+                order.isAllergyAlert(), order.getAllergyNote(), order.getLoyaltyAppliedPaise());
+    }
+
+    private static String resolveLineSpiceLevel(MenuItem item, String requestedSpice) {
+        if (requestedSpice != null && !requestedSpice.isBlank()) {
+            String normalized = requestedSpice.trim().toUpperCase(java.util.Locale.ROOT);
+            if (!java.util.Set.of("NONE", "MILD", "MEDIUM", "SPICY").contains(normalized)) {
+                throw bad("Unsupported spice level: " + requestedSpice);
+            }
+            if (item.isSpiceRequired() && "NONE".equals(normalized)) {
+                throw bad("Spice level is required for " + item.getName());
+            }
+            return normalized;
+        }
+        if (item.isSpiceRequired()) {
+            String itemDefault = item.getSpiceLevel();
+            return (itemDefault != null && !"NONE".equals(itemDefault)) ? itemDefault : "MEDIUM";
+        }
+        String itemDefault = item.getSpiceLevel();
+        return (itemDefault == null || itemDefault.isBlank() || "NONE".equals(itemDefault)) ? null : itemDefault;
     }
 
     private Map<String, FeedbackSnapshot> loadFeedbackByOrderId(String hotelId, List<String> orderIds) {
@@ -1759,13 +1861,17 @@ public class PosOrderService {
     }
 
     public record LineInput(String menuItemId, int quantity, List<String> addonIds, String notes,
-            Map<String, String> comboSelections, Long expectedUnitPricePaise) {
-        public LineInput(String menuItemId, int quantity, List<String> addonIds, String notes) {
-            this(menuItemId, quantity, addonIds, notes, null, null);
+            Map<String, String> comboSelections, Long expectedUnitPricePaise, String spiceLevel) {
+        public LineInput(String menuItemId, int quantity, List<String> addonIds, String notes,
+                Map<String, String> comboSelections, Long expectedUnitPricePaise) {
+            this(menuItemId, quantity, addonIds, notes, comboSelections, expectedUnitPricePaise, null);
         }
-        public LineInput(String menuItemId, int quantity) { this(menuItemId, quantity, List.of(), null, null, null); }
+        public LineInput(String menuItemId, int quantity, List<String> addonIds, String notes) {
+            this(menuItemId, quantity, addonIds, notes, null, null, null);
+        }
+        public LineInput(String menuItemId, int quantity) { this(menuItemId, quantity, List.of(), null, null, null, null); }
         public LineInput(String menuItemId, int quantity, List<String> addonIds) {
-            this(menuItemId, quantity, addonIds, null, null, null);
+            this(menuItemId, quantity, addonIds, null, null, null, null);
         }
     }
     private record ResolvedAddon(UUID id, String name, BigDecimal priceDelta) { }
@@ -1778,17 +1884,23 @@ public class PosOrderService {
     public record PaymentInput(PaymentMethod method, BigDecimal amount, String reference) { }
     public record LineView(String id, String menuItemId, String name, BigDecimal price, int quantity,
             BigDecimal discount, BigDecimal cgst, BigDecimal sgst, BigDecimal vat, BigDecimal lineTotal,
-            String kitchenStatus, String cancelReason, Instant cancelledAt, List<String> addons) {
+            String kitchenStatus, String cancelReason, Instant cancelledAt, List<String> addons, String spiceLevel) {
+        public LineView(String id, String menuItemId, String name, BigDecimal price, int quantity,
+                BigDecimal discount, BigDecimal cgst, BigDecimal sgst, BigDecimal vat, BigDecimal lineTotal,
+                String kitchenStatus, String cancelReason, Instant cancelledAt, List<String> addons) {
+            this(id, menuItemId, name, price, quantity, discount, cgst, sgst, vat, lineTotal,
+                    kitchenStatus, cancelReason, cancelledAt, addons, null);
+        }
         public LineView(String id, String menuItemId, String name, BigDecimal price, int quantity,
                 BigDecimal discount, BigDecimal cgst, BigDecimal sgst, BigDecimal vat, BigDecimal lineTotal,
                 String kitchenStatus, String cancelReason, Instant cancelledAt) {
             this(id, menuItemId, name, price, quantity, discount, cgst, sgst, vat, lineTotal,
-                    kitchenStatus, cancelReason, cancelledAt, List.of());
+                    kitchenStatus, cancelReason, cancelledAt, List.of(), null);
         }
         public LineView(String id, String menuItemId, String name, BigDecimal price, int quantity,
                 BigDecimal discount, BigDecimal cgst, BigDecimal sgst, BigDecimal vat, BigDecimal lineTotal) {
             this(id, menuItemId, name, price, quantity, discount, cgst, sgst, vat, lineTotal,
-                    "QUEUED", null, null, List.of());
+                    "QUEUED", null, null, List.of(), null);
         }
     }
     public record OrderView(String id, String orderNumber, OrderStatus status, PaymentStatus paymentStatus,
@@ -1799,7 +1911,22 @@ public class PosOrderService {
             String tableId, String tableCode, String orderSource, String kitchenStatus,
             String customerName, String customerPhone, BigDecimal paidAmount, BigDecimal balanceDue,
             String chairCode, Integer feedbackRating, List<String> feedbackTags, Instant feedbackCreatedAt,
-            Instant vacatedAt) {
+            Instant vacatedAt, Boolean allergyAlert, String allergyNote, Long loyaltyAppliedPaise) {
+        public OrderView(String id, String orderNumber, OrderStatus status, PaymentStatus paymentStatus,
+                String paymentMethod,
+                BigDecimal subtotal, BigDecimal discountTotal, BigDecimal taxTotal, BigDecimal grandTotal,
+                String createdBy, String cancelReason, Instant cancelledAt, Instant createdAt, Instant updatedAt, UUID eventId,
+                List<LineView> items, boolean openCashDrawer, RefundStatus refundStatus, BigDecimal refundedAmount,
+                String tableId, String tableCode, String orderSource, String kitchenStatus,
+                String customerName, String customerPhone, BigDecimal paidAmount, BigDecimal balanceDue,
+                String chairCode, Integer feedbackRating, List<String> feedbackTags, Instant feedbackCreatedAt,
+                Instant vacatedAt) {
+            this(id, orderNumber, status, paymentStatus, paymentMethod, subtotal, discountTotal, taxTotal,
+                    grandTotal, createdBy, cancelReason, cancelledAt, createdAt, updatedAt, eventId, items,
+                    openCashDrawer, refundStatus, refundedAmount, tableId, tableCode, orderSource, kitchenStatus,
+                    customerName, customerPhone, paidAmount, balanceDue, chairCode, feedbackRating, feedbackTags,
+                    feedbackCreatedAt, vacatedAt, false, null, 0L);
+        }
         public OrderView(String id, String orderNumber, OrderStatus status, PaymentStatus paymentStatus,
                 String paymentMethod,
                 BigDecimal subtotal, BigDecimal discountTotal, BigDecimal taxTotal, BigDecimal grandTotal,
