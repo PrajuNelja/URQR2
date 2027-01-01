@@ -150,6 +150,8 @@ export const PublicOrderItemExtendedSchema = z.object({
   etaMaxMinutes: z.number().int().nonnegative().nullable().optional(),
   etaLabel: z.string().nullable().optional(),
   overdue: z.boolean().nullable().optional(),
+  spiceLevel: z.string().nullable().optional(),
+  englishName: z.string().nullable().optional(),
 });
 export type PublicOrderItemExtended = z.infer<
   typeof PublicOrderItemExtendedSchema
@@ -273,6 +275,7 @@ export function isMockApiEnabled(): boolean {
 export interface PublicTableRequestOptions {
   signal?: AbortSignal;
   qrToken?: string;
+  lang?: string;
 }
 
 function normalizeRequestOptions(
@@ -800,9 +803,11 @@ export async function fetchPublicMenu(
 ): Promise<PublicMenuResponse> {
   const cleanHotel = hotelCode.trim();
   const cleanTable = tableCode.trim();
-  const { signal, qrToken: explicitQrToken } =
+  const { signal, qrToken: explicitQrToken, lang: explicitLang } =
     normalizeRequestOptions(signalOrOptions);
   const qrToken = resolveActiveQrToken(cleanHotel, cleanTable, explicitQrToken);
+  const storedLocale = useSessionStore.getState().guestLocale;
+  const lang = explicitLang?.trim() || (storedLocale && storedLocale !== "en" ? storedLocale : "");
 
   if (!cleanHotel || !cleanTable) {
     throw new CustomerApiError({
@@ -830,10 +835,14 @@ export async function fetchPublicMenu(
       const sessionToken = useSessionStore
         .getState()
         .getChairSessionToken(cleanTable);
+      const chairParams: Record<string, string> = {
+        ...(qrToken ? { t: qrToken } : {}),
+        ...(lang ? { lang } : {}),
+      };
       const chairResponse = await publicApiClient.get<Record<string, unknown>>(
         `/public/c/${encodeURIComponent(cleanTable)}/menu`,
         {
-          ...(qrToken ? { params: { t: qrToken } } : {}),
+          ...(Object.keys(chairParams).length > 0 ? { params: chairParams } : {}),
           ...(sessionToken
             ? { headers: { "X-Chair-Session": sessionToken } }
             : {}),
@@ -853,10 +862,14 @@ export async function fetchPublicMenu(
       });
     }
 
+    const tableParams: Record<string, string> = {
+      ...(qrToken ? { qr_token: qrToken } : {}),
+      ...(lang ? { lang } : {}),
+    };
     const response = await publicApiClient.get<unknown>(
       `/public/h/${encodeURIComponent(cleanHotel)}/t/${encodeURIComponent(cleanTable)}/menu`,
       {
-        ...(qrToken ? { params: { qr_token: qrToken } } : {}),
+        ...(Object.keys(tableParams).length > 0 ? { params: tableParams } : {}),
         signal,
       },
     );
@@ -1240,6 +1253,7 @@ export async function fetchPublicOrder(
   orderId: string,
   trackingToken: string,
   signal?: AbortSignal,
+  lang?: string,
 ): Promise<PublicOrderTrackingExtended> {
   const cleanOrderId = orderId.trim();
   const cleanToken = trackingToken.trim();
@@ -1284,7 +1298,10 @@ export async function fetchPublicOrder(
     const response = await publicApiClient.get<unknown>(
       `/public/orders/${encodeURIComponent(cleanOrderId)}`,
       {
-        params: { token: cleanToken },
+        params: {
+          token: cleanToken,
+          ...(lang ? { lang } : {}),
+        },
         signal,
       },
     );
@@ -2003,6 +2020,11 @@ export interface CreateChairSplitSharePayload {
   totalShares?: number;
   customAmountPaise?: number;
   loyaltyAppliedPaise?: number;
+  loyaltyWalletId?: string;
+  otpChallengeId?: string;
+  customerName?: string;
+  customerPhone?: string;
+  anonymousToken?: string;
   payAllRemaining?: boolean;
   acknowledgeHeldItems?: boolean;
   units?: Array<{ orderItemId: string; unitIndex: number }>;
