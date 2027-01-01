@@ -39,7 +39,7 @@ export function MenuItemImage({
       loading={loading}
       decoding="async"
       className={className}
-      style={{ objectFit: "fill", objectPosition: "center" }}
+      style={{ objectFit: "cover", objectPosition: "center" }}
       onError={() => setFailedSourceKey(sourceKey)}
     />
   );

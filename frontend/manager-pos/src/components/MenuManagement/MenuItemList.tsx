@@ -24,6 +24,10 @@ export interface MenuItemListItem extends Dish {
   available: boolean;
   pricePaise?: number;
   dietaryType?: ItemDietaryType;
+  allergens?: string[];
+  spiceLevel?: string | null;
+  spiceRequired?: boolean;
+  translations?: Record<string, Record<string, string>>;
   kitchenStation?: string;
   prepTimeMinutes?: number | null;
 }
@@ -270,7 +274,7 @@ export function MenuItemList({
             <MenuItemImage
               name={item.name}
               imageUrl={item.imageUrl}
-              className="block w-14 h-14 rounded-lg border border-[#E4D8C3] object-contain object-center shrink-0"
+              className="block w-14 h-14 rounded-lg border border-[#E4D8C3] object-cover object-center shrink-0"
             />
             <div className="min-w-0 flex-1 overflow-hidden flex flex-wrap items-center gap-2 whitespace-normal">
               <span
@@ -288,6 +292,20 @@ export function MenuItemList({
                   data-testid={`menu-item-gst-${item.id}`}
                 >
                   {formatGstPercent(item)}
+                </span>
+              ) : null}
+              {showMetaBadges && item.allergens && item.allergens.length > 0 ? (
+                <span
+                  className="inline-flex items-center rounded-[var(--radius-sm)] border border-[#F3D9A4] bg-[#FEF6E7] px-2 py-0.5 text-[10.5px] font-semibold text-[#92400E] whitespace-nowrap"
+                  data-testid={`menu-item-allergens-${item.id}`}
+                >
+                  {item.allergens.slice(0, 2).join(", ")}
+                  {item.allergens.length > 2 ? ` +${item.allergens.length - 2}` : ""}
+                </span>
+              ) : null}
+              {showMetaBadges && item.spiceLevel && item.spiceLevel !== "NONE" ? (
+                <span className="inline-flex items-center rounded-[var(--radius-sm)] border border-[#E4D8C3] bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#5C3D26] whitespace-nowrap">
+                  {item.spiceLevel}
                 </span>
               ) : null}
             </div>

@@ -440,6 +440,10 @@ export default function MenuManagementPage() {
         dietaryType: editingItem.dietaryType,
         kitchenStation: editingItem.kitchenStation ?? "ALL",
         prepTimeMinutes: editingItem.prepTimeMinutes ?? null,
+        allergens: editingItem.allergens ?? [],
+        spiceLevel: editingItem.spiceLevel ?? "NONE",
+        spiceRequired: editingItem.spiceRequired ?? false,
+        translations: editingItem.translations ?? {},
         available: editingItem.available,
         discountPercent: editingItem.discountPercent,
         imageUrl: editingItem.imageUrl,
@@ -508,7 +512,10 @@ export default function MenuManagementPage() {
       if (editingCategory) {
         const updated = await mutations.updateCategory.mutateAsync({
           id: editingCategory.id,
-          input: { name: values.name },
+          input: {
+            name: values.name,
+            ...(values.translations ? { translations: values.translations } : {}),
+          },
         });
         setCategoryFormOpen(false);
         setEditingCategory(null);
@@ -518,6 +525,7 @@ export default function MenuManagementPage() {
 
       const created = await mutations.createCategory.mutateAsync({
         name: values.name,
+        ...(values.translations ? { translations: values.translations } : {}),
       });
       setSelectedCategoryId(created.id);
       setCategoryFormOpen(false);
@@ -651,6 +659,10 @@ export default function MenuManagementPage() {
       ...(payload.prepTimeMinutes !== undefined
         ? { prepTimeMinutes: payload.prepTimeMinutes }
         : {}),
+      ...(payload.allergens !== undefined ? { allergens: payload.allergens } : {}),
+      ...(payload.spiceLevel !== undefined ? { spiceLevel: payload.spiceLevel } : {}),
+      ...(payload.spiceRequired !== undefined ? { spiceRequired: payload.spiceRequired } : {}),
+      ...(payload.translations !== undefined ? { translations: payload.translations } : {}),
     };
 
     try {
