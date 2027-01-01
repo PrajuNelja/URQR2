@@ -82,7 +82,9 @@ public class DailySalesService {
                 totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getTotalTaxCollected()),
                 totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getCgst()),
                 totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getSgst()),
-                totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getVat()));
+                totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getVat()),
+                totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getLoyaltyRedeemedAmount()),
+                totals == null ? 0L : totals.getLoyaltyRedeemedOrderCount());
     }
 
     private static BigDecimal zeroIfNull(BigDecimal amount) {
@@ -105,7 +107,28 @@ public class DailySalesService {
             BigDecimal totalTaxCollected,
             BigDecimal cgst,
             BigDecimal sgst,
-            BigDecimal vat) implements java.io.Serializable {
+            BigDecimal vat,
+            BigDecimal loyaltyRedeemedAmount,
+            long loyaltyRedeemedOrderCount) implements java.io.Serializable {
+
+        public Report(
+                LocalDate businessDate,
+                String currency,
+                Instant startsAt,
+                Instant endsAt,
+                BigDecimal totalPayments,
+                long ordersWithPayments,
+                List<PaymentBreakdownItem> paymentBreakdown,
+                long cancelledOrders,
+                BigDecimal refundedAmount,
+                BigDecimal totalTaxCollected,
+                BigDecimal cgst,
+                BigDecimal sgst,
+                BigDecimal vat) {
+            this(businessDate, currency, startsAt, endsAt, totalPayments, ordersWithPayments,
+                    paymentBreakdown, cancelledOrders, refundedAmount,
+                    totalTaxCollected, cgst, sgst, vat, BigDecimal.ZERO, 0L);
+        }
 
         public Report(
                 LocalDate businessDate,
@@ -119,7 +142,8 @@ public class DailySalesService {
                 BigDecimal refundedAmount) {
             this(businessDate, currency, startsAt, endsAt, totalPayments, ordersWithPayments,
                     paymentBreakdown, cancelledOrders, refundedAmount,
-                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                    BigDecimal.ZERO, 0L);
         }
 
         public Report(
@@ -131,7 +155,8 @@ public class DailySalesService {
                 long ordersWithPayments) {
             this(businessDate, currency, startsAt, endsAt, totalPayments, ordersWithPayments,
                     List.of(), 0L, BigDecimal.ZERO,
-                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                    BigDecimal.ZERO, 0L);
         }
     }
 }

@@ -44,13 +44,16 @@ public class CustomerGroupedPaymentService {
     private final Duration intentTtl;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ChairSplitBillService splitBills;
+    private final com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService;
 
     @org.springframework.beans.factory.annotation.Autowired
     public CustomerGroupedPaymentService(PublicTableTokenService tokens, HotelRlsContext rls,
             JdbcTemplate jdbc, HotelRepository hotels, PaymentGatewayClient paymentGateway,
             GuestPaymentSettlement settlement,
             WaiterChairAssignmentGuard waiterAssignments,
-            @Value("${app.payment.intent-ttl-seconds:604800}") long intentTtlSeconds) {
+            @Value("${app.payment.intent-ttl-seconds:604800}") long intentTtlSeconds,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService) {
         if (intentTtlSeconds < 60 || intentTtlSeconds > 2_592_000) {
             throw new IllegalArgumentException("Payment intent TTL must be from 60 to 2592000 seconds");
         }
@@ -63,6 +66,16 @@ public class CustomerGroupedPaymentService {
         this.waiterAssignments = waiterAssignments;
         this.intentTtl = Duration.ofSeconds(intentTtlSeconds).compareTo(MAX_PROVIDER_LINK_TTL) > 0
                 ? MAX_PROVIDER_LINK_TTL : Duration.ofSeconds(intentTtlSeconds);
+        this.loyaltyService = loyaltyService;
+    }
+
+    /** Compatibility constructor retaining 8-arg signature for existing tests. */
+    public CustomerGroupedPaymentService(PublicTableTokenService tokens, HotelRlsContext rls,
+            JdbcTemplate jdbc, HotelRepository hotels, PaymentGatewayClient paymentGateway,
+            GuestPaymentSettlement settlement,
+            WaiterChairAssignmentGuard waiterAssignments,
+            long intentTtlSeconds) {
+        this(tokens, rls, jdbc, hotels, paymentGateway, settlement, waiterAssignments, intentTtlSeconds, null);
     }
 
     /** Compatibility constructor for tests and non-staff grouped payment flows. */
@@ -70,7 +83,7 @@ public class CustomerGroupedPaymentService {
             JdbcTemplate jdbc, HotelRepository hotels, PaymentGatewayClient paymentGateway,
             GuestPaymentSettlement settlement, long intentTtlSeconds) {
         this(tokens, rls, jdbc, hotels, paymentGateway, settlement,
-                new WaiterChairAssignmentGuard(jdbc), intentTtlSeconds);
+                new WaiterChairAssignmentGuard(jdbc), intentTtlSeconds, null);
     }
 
     @Transactional
@@ -129,7 +142,8 @@ public class CustomerGroupedPaymentService {
                     || (!orderChairScoped && !diningTableId.equals(order.tableId()))) {
                 throw conflict("All selected customer orders must belong to the same chair or the same table");
             }
-            amountPaise = addPaise(amountPaise, toPaise(order.grandTotal()));
+            long netOrderPaise = Math.max(0L, toPaise(order.grandTotal()) - order.loyaltyAppliedPaise());
+            amountPaise = addPaise(amountPaise, netOrderPaise);
         }
         if (amountPaise <= 0) throw conflict("A zero-value order group does not need a payment");
         if (hasRecordedPayments(hotelId, orderIds)) {
@@ -175,12 +189,13 @@ public class CustomerGroupedPaymentService {
 
         for (OrderForCreation order : orders) {
             String paymentReference = paymentReference(groupId, order.orderId(), method);
+            long netOrderPaise = Math.max(0L, toPaise(order.grandTotal()) - order.loyaltyAppliedPaise());
             jdbc.update("""
                     INSERT INTO customer_payment_group_order
                         (id, hotel_id, payment_group_id, order_id, amount_paise, payment_reference_no)
                     VALUES (?, ?, ?, ?, ?, ?)
                     """, UUID.randomUUID().toString(), hotelId, groupId, order.orderId(),
-                    toPaise(order.grandTotal()), paymentReference);
+                    netOrderPaise, paymentReference);
             int reserved = jdbc.update("""
                     UPDATE pos_order
                        SET active_customer_payment_id = ?, active_customer_payment_expires_at = ?
@@ -223,6 +238,8 @@ public class CustomerGroupedPaymentService {
             expireGroup(group);
             if (splitBills != null && isSplitGroup(hotelId, groupId)) {
                 splitBills.releaseOnSplitPaymentFailure(hotelId, groupId);
+            } else {
+                releaseFullOrderLoyaltyLocks(hotelId, orderIds);
             }
         } else {
             clearReservations(hotelId, groupId);
@@ -351,6 +368,8 @@ public class CustomerGroupedPaymentService {
                 """, group.hotelId(), group.id());
         if (splitBills != null && isSplitGroup(group.hotelId(), group.id())) {
             splitBills.releaseOnSplitPaymentFailure(group.hotelId(), group.id());
+        } else {
+            releaseFullOrderLoyaltyLocks(group.hotelId(), orderIds);
         }
         return new CustomerPaymentService.WebhookResult("PAYMENT_FAILED", false);
     }
@@ -573,7 +592,7 @@ public class CustomerGroupedPaymentService {
         for (int index = 0; index < orderIds.size(); index++) arguments[index + 1] = orderIds.get(index);
         return jdbc.query("""
                 SELECT id, table_id, chair_id, order_source, status, payment_status, kitchen_status, grand_total,
-                       active_customer_payment_id, active_customer_payment_expires_at
+                       loyalty_applied_paise, active_customer_payment_id, active_customer_payment_expires_at
                   FROM pos_order
                  WHERE hotel_id = ? AND id IN (%s)
                  ORDER BY id
@@ -581,6 +600,7 @@ public class CustomerGroupedPaymentService {
                 """.formatted(placeholders), (rs, row) -> new OrderForCreation(rs.getString("id"),
                 rs.getString("table_id"), rs.getString("chair_id"), rs.getString("order_source"), rs.getString("status"),
                 rs.getString("payment_status"), rs.getString("kitchen_status"), rs.getBigDecimal("grand_total"),
+                rs.getLong("loyalty_applied_paise"),
                 rs.getString("active_customer_payment_id"),
                 rs.getTimestamp("active_customer_payment_expires_at") == null ? null
                         : rs.getTimestamp("active_customer_payment_expires_at").toInstant()), arguments);
@@ -594,7 +614,7 @@ public class CustomerGroupedPaymentService {
         return jdbc.query("""
                 SELECT order_row.id AS order_id, order_row.table_id, order_row.chair_id, order_row.order_source,
                        order_row.status, order_row.payment_status, order_row.grand_total,
-                       order_row.active_customer_payment_id, member.amount_paise,
+                       order_row.loyalty_applied_paise, order_row.active_customer_payment_id, member.amount_paise,
                        member.payment_reference_no
                   FROM customer_payment_group_order member
                   JOIN pos_order order_row ON order_row.hotel_id = member.hotel_id AND order_row.id = member.order_id
@@ -603,8 +623,23 @@ public class CustomerGroupedPaymentService {
                 """ + (forUpdate ? " FOR UPDATE OF order_row" : ""), (rs, row) -> new GroupOrder(
                 rs.getString("order_id"), rs.getString("table_id"), rs.getString("chair_id"), rs.getString("order_source"),
                 rs.getString("status"), rs.getString("payment_status"), rs.getBigDecimal("grand_total"),
+                rs.getLong("loyalty_applied_paise"),
                 rs.getString("active_customer_payment_id"), rs.getLong("amount_paise"),
                 rs.getString("payment_reference_no")), hotelId, groupId);
+    }
+
+    private void releaseFullOrderLoyaltyLocks(String hotelId, List<String> orderIds) {
+        if (loyaltyService == null || orderIds == null) return;
+        for (String oid : orderIds) {
+            List<String> wallets = jdbc.queryForList("""
+                    SELECT loyalty_wallet_id FROM pos_order
+                     WHERE hotel_id = ? AND id = ? AND loyalty_applied_paise > 0 AND loyalty_wallet_id IS NOT NULL
+                    """, String.class, hotelId, oid);
+            if (!wallets.isEmpty() && wallets.getFirst() != null) {
+                loyaltyService.releaseLockedRedemption(hotelId, wallets.getFirst(), oid, null);
+                jdbc.update("UPDATE pos_order SET loyalty_applied_paise = 0 WHERE hotel_id = ? AND id = ?", hotelId, oid);
+            }
+        }
     }
 
     private void validateOrdersForSettlement(GroupPayment group, List<GroupOrder> orders, boolean requireReservation) {
@@ -616,9 +651,10 @@ public class CustomerGroupedPaymentService {
                     : group.diningTableId() != null && group.diningTableId().equals(order.tableId());
             boolean customerAccessible = "QR_CUSTOMER".equals(order.orderSource())
                     || (order.chairId() != null && !order.chairId().isBlank());
+            long expectedNetPaise = Math.max(0L, toPaise(order.grandTotal()) - order.loyaltyAppliedPaise());
             if (!sameScope || !customerAccessible
                     || !"OPEN".equals(order.status()) || !"UNPAID".equals(order.paymentStatus())
-                    || toPaise(order.grandTotal()) != order.amountPaise()
+                    || expectedNetPaise != order.amountPaise()
                     || (requireReservation && !group.id().equals(order.activePaymentId()))) {
                 throw conflict("A grouped payment order changed or is no longer eligible for payment");
             }
@@ -862,11 +898,11 @@ public class CustomerGroupedPaymentService {
             String requestDigest, long amountPaise, String currency, String method, String status,
             String providerTransactionId, String providerPaymentId, String paymentUrl, Instant expiresAt) { }
     private record OrderForCreation(String orderId, String tableId, String chairId, String orderSource, String status,
-            String paymentStatus, String kitchenStatus, BigDecimal grandTotal, String activePaymentId,
-            Instant activePaymentExpiresAt) { }
+            String paymentStatus, String kitchenStatus, BigDecimal grandTotal, long loyaltyAppliedPaise,
+            String activePaymentId, Instant activePaymentExpiresAt) { }
     private record GroupOrder(String orderId, String tableId, String chairId, String orderSource, String status,
-            String paymentStatus, BigDecimal grandTotal, String activePaymentId, long amountPaise,
-            String paymentReference) { }
+            String paymentStatus, BigDecimal grandTotal, long loyaltyAppliedPaise, String activePaymentId,
+            long amountPaise, String paymentReference) { }
     private record GroupPaymentReservation(String groupId, String status, Instant expiresAt) { }
     private record GroupPaymentRow(String orderId, String paymentReference, String method,
             BigDecimal amount, String refundStatus) { }

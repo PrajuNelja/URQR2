@@ -52,11 +52,23 @@ public class CustomerPaymentService {
     private final PaymentGatewayClient paymentGateway;
     private final CustomerGroupedPaymentService groupedPayments;
     private final Duration intentTtl;
+    private final com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService;
 
     public CustomerPaymentService(PublicTableTokenService tokens, HotelRlsContext rls, JdbcTemplate jdbc,
             StringRedisTemplate redis, ObjectMapper objectMapper, GuestPaymentSettlement paymentSettlement,
             HotelRepository hotels, PaymentGatewayClient paymentGateway, CustomerGroupedPaymentService groupedPayments,
             @Value("${app.payment.intent-ttl-seconds:604800}") long intentTtlSeconds) {
+        this(tokens, rls, jdbc, redis, objectMapper, paymentSettlement, hotels, paymentGateway,
+                groupedPayments, intentTtlSeconds, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public CustomerPaymentService(PublicTableTokenService tokens, HotelRlsContext rls, JdbcTemplate jdbc,
+            StringRedisTemplate redis, ObjectMapper objectMapper, GuestPaymentSettlement paymentSettlement,
+            HotelRepository hotels, PaymentGatewayClient paymentGateway, CustomerGroupedPaymentService groupedPayments,
+            @Value("${app.payment.intent-ttl-seconds:604800}") long intentTtlSeconds,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService) {
         if (intentTtlSeconds < 60 || intentTtlSeconds > 2_592_000) {
             throw new IllegalArgumentException("Payment intent TTL must be from 60 to 2592000 seconds");
         }
@@ -70,6 +82,7 @@ public class CustomerPaymentService {
         this.paymentGateway = paymentGateway;
         this.groupedPayments = groupedPayments;
         this.intentTtl = Duration.ofSeconds(intentTtlSeconds);
+        this.loyaltyService = loyaltyService;
     }
 
     @Transactional
@@ -84,7 +97,7 @@ public class CustomerPaymentService {
         rls.bindHotel(hotelId);
         OrderPaymentState order = loadOrderState(hotelId, orderId, true);
         if (!isCustomerAccessibleOrder(order)) throw notFound();
-        long amountPaise = toPaise(order.grandTotal());
+        long amountPaise = Math.max(0L, toPaise(order.grandTotal()) - order.loyaltyAppliedPaise());
         if (amountPaise <= 0) throw conflict("A zero-value order does not need a payment intent");
         Hotel hotel = hotels.findByIdAndStatus(hotelId, "ACTIVE").orElseThrow(CustomerPaymentService::notFound);
         if (Boolean.FALSE.equals(hotel.getReceiptDetails().get("selfCheckoutEnabled"))) {
@@ -263,6 +276,7 @@ public class CustomerPaymentService {
                            active_customer_payment_expires_at = NULL
                      WHERE hotel_id = ? AND id = ? AND active_customer_payment_id = ?
                     """, hotelId, orderId, intentId);
+            releaseFullOrderLoyaltyLock(hotelId, orderId);
             if ("PENDING".equals(intent.status())) {
                 scheduleIntentUpdate(withStatus(intent, "CANCELLED"), intent.providerTransactionId());
             }
@@ -320,7 +334,8 @@ public class CustomerPaymentService {
         if (!"OPEN".equals(order.status()) || !"UNPAID".equals(order.paymentStatus())) {
             throw conflict("Order is no longer available for payment");
         }
-        if (toPaise(order.grandTotal()) != event.amountPaise()) {
+        long netDuePaise = Math.max(0L, toPaise(order.grandTotal()) - order.loyaltyAppliedPaise());
+        if (netDuePaise != event.amountPaise()) {
             throw conflict("Captured amount does not match the open order balance");
         }
 
@@ -343,6 +358,7 @@ public class CustomerPaymentService {
         if ("FAILED".equals(intent.status())) return new WebhookResult("PAYMENT_FAILED", true);
         PaymentIntentRecord failed = withStatus(intent, "FAILED");
         scheduleIntentUpdate(failed, event.providerPaymentId());
+        releaseFullOrderLoyaltyLock(intent.hotelId(), intent.orderId());
         return new WebhookResult("PAYMENT_FAILED", false);
     }
 
@@ -511,15 +527,32 @@ public class CustomerPaymentService {
         }
     }
 
+    private void releaseFullOrderLoyaltyLock(String hotelId, String orderId) {
+        if (loyaltyService == null || orderId == null) return;
+        List<String> wallets = jdbc.queryForList("""
+                SELECT loyalty_wallet_id FROM pos_order
+                 WHERE hotel_id = ? AND id = ? AND loyalty_applied_paise > 0 AND loyalty_wallet_id IS NOT NULL
+                """, String.class, hotelId, orderId);
+        if (!wallets.isEmpty() && wallets.getFirst() != null) {
+            loyaltyService.releaseLockedRedemption(hotelId, wallets.getFirst(), orderId, null);
+            jdbc.update("""
+                    UPDATE pos_order SET loyalty_applied_paise = 0, updated_at = clock_timestamp()
+                     WHERE hotel_id = ? AND id = ?
+                    """, hotelId, orderId);
+        }
+    }
+
     private OrderPaymentState loadOrderState(String hotelId, String orderId, boolean forUpdate) {
         String lock = forUpdate ? " FOR UPDATE" : "";
         List<OrderPaymentState> orders = jdbc.query("""
-                SELECT status, payment_status, order_source, chair_id, kitchen_status, grand_total
+                SELECT status, payment_status, order_source, chair_id, kitchen_status, grand_total,
+                       loyalty_applied_paise
                   FROM pos_order
                  WHERE hotel_id = ? AND id = ?
                 """ + lock, (rs, row) -> new OrderPaymentState(rs.getString("status"),
                 rs.getString("payment_status"), rs.getString("order_source"), rs.getString("chair_id"),
-                rs.getString("kitchen_status"), rs.getBigDecimal("grand_total")),
+                rs.getString("kitchen_status"), rs.getBigDecimal("grand_total"),
+                rs.getLong("loyalty_applied_paise")),
                 hotelId, orderId);
         return orders.stream().findFirst().orElseThrow(CustomerPaymentService::notFound);
     }
@@ -602,7 +635,7 @@ public class CustomerPaymentService {
     }
 
     private record OrderPaymentState(String status, String paymentStatus, String orderSource, String chairId,
-            String kitchenStatus, BigDecimal grandTotal) { }
+            String kitchenStatus, BigDecimal grandTotal, long loyaltyAppliedPaise) { }
     private record ExistingPayment(String hotelId, String orderId, String method, BigDecimal amount,
             String refundStatus) { }
     private record PaymentIntentRecord(String intentId, String hotelId, String orderId, long amountPaise,
