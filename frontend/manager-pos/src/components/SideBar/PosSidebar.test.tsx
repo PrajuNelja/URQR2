@@ -89,6 +89,7 @@ describe("PosSidebar manager identity badge", () => {
     expect(screen.queryByRole("link", { name: /^Dashboard$/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /^Menu$/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /^Offers$/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Settings$/i })).toBeNull();
 
     const kitchenLink = screen.getByRole("link", { name: /^Kitchen$/i });
     expect(kitchenLink.getAttribute("href")).toBe("/kitchen");
@@ -118,6 +119,7 @@ describe("PosSidebar manager identity badge", () => {
     expect(screen.getByRole("link", { name: /^Staff$/i }).getAttribute("href")).toBe("/pos/staff");
     expect(screen.getByRole("link", { name: /^Kitchen$/i }).getAttribute("href")).toBe("/kitchen");
     expect(screen.getByRole("link", { name: /^Chairs$/i }).getAttribute("href")).toBe("/pos/tables");
+    expect(screen.getByRole("link", { name: /^Settings$/i }).getAttribute("href")).toBe("/pos/settings");
     expect(screen.getByRole("link", { name: /^Waiter Floor$/i }).getAttribute("href")).toBe("/waiter");
   });
 
@@ -159,6 +161,7 @@ describe("PosSidebar manager identity badge", () => {
     expect(screen.queryByRole("link", { name: /^Dashboard$/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /^Menu$/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /^Offers$/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Settings$/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /^Tables$/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /^Kitchen$/i })).toBeNull();
     expect(screen.getByRole("button", { name: /^Logout$/i })).toBeDefined();
