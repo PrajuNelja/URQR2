@@ -56,7 +56,11 @@ public class MenuCategoryController {
         ensureUniqueName(hotelId, name, null);
         MenuCategory category;
         try {
-            category = categories.save(new MenuCategory(ids.nextCategoryId(hotelId), hotelId, name));
+            MenuCategory entity = new MenuCategory(ids.nextCategoryId(hotelId), hotelId, name);
+            if (request.translations() != null) {
+                entity.setTranslations(request.translations());
+            }
+            category = categories.save(entity);
         } catch (org.springframework.dao.DataIntegrityViolationException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Menu category already exists in this hotel");
         }
@@ -94,6 +98,9 @@ public class MenuCategoryController {
         String name = request.name().trim();
         ensureUniqueName(hotelId, name, id);
         category.rename(name);
+        if (request.translations() != null) {
+            category.setTranslations(request.translations());
+        }
         try {
             categories.save(category);
         } catch (org.springframework.dao.DataIntegrityViolationException ex) {
@@ -165,7 +172,7 @@ public class MenuCategoryController {
     }
 
     private static CategoryDto dto(MenuCategory category) {
-        return new CategoryDto(category.getId(), category.getName(), category.isActive());
+        return new CategoryDto(category.getId(), category.getName(), category.isActive(), category.getTranslations());
     }
 
     public record CategoryRequest(
@@ -173,7 +180,17 @@ public class MenuCategoryController {
             @Size(max = 120)
             @Pattern(regexp = "^(?=(?:.*\\p{L}){3,})[\\p{L}\\p{N} .,&'()/+_-]+$",
                     message = "Name must contain at least three letters and use only valid menu characters")
-            String name) { }
+            String name,
+            Map<String, Map<String, String>> translations) {
+        public CategoryRequest(String name) {
+            this(name, null);
+        }
+    }
     public record StatusRequest(@jakarta.validation.constraints.NotNull Boolean active) { }
-    public record CategoryDto(String id, String name, boolean active) { }
+    public record CategoryDto(String id, String name, boolean active,
+            Map<String, Map<String, String>> translations) {
+        public CategoryDto(String id, String name, boolean active) {
+            this(id, name, active, Map.of());
+        }
+    }
 }
