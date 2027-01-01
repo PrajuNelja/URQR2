@@ -8,6 +8,10 @@ import { apiClient } from "../../lib/apiClient";
 import { useHotelProfile } from "../../lib/useHotelProfile";
 import { HOTEL_SETTINGS_KEY, getHotelSettings } from "../../lib/hotelSettingsApi";
 import {
+  getOrderWhatsAppStatus,
+  resendOrderWhatsAppReceipt,
+} from "../../lib/loyaltyStaffApi";
+import {
   CHAIR_SPLIT_SESSION_KEY,
   getChairSplitSession,
   getLiveChairs,
@@ -274,6 +278,39 @@ export function DashboardOrderDrawer({
     enabled: Boolean(isOpen && primaryReceiptOrderId && isOrderPaidOrPartial),
     retry: false,
     staleTime: 60_000,
+  });
+
+  const [waEditPhone, setWaEditPhone] = useState("");
+  const [waActionMessage, setWaActionMessage] = useState<string | null>(null);
+  const whatsappQuery = useQuery({
+    queryKey: ["pos", "order-whatsapp", primaryReceiptOrderId],
+    queryFn: () => getOrderWhatsAppStatus(primaryReceiptOrderId!),
+    enabled: Boolean(isOpen && primaryReceiptOrderId && isOrderPaidOrPartial),
+    retry: false,
+    staleTime: 10_000,
+  });
+  const resendWaMutation = useMutation({
+    mutationFn: (overridePhone?: string) =>
+      resendOrderWhatsAppReceipt(primaryReceiptOrderId!, {
+        phone: overridePhone?.trim() || undefined,
+      }),
+    onSuccess: (status) => {
+      setWaEditPhone("");
+      setWaActionMessage(`WhatsApp queued for ${status.maskedPhone ?? "guest"}.`);
+      void queryClient.invalidateQueries({
+        queryKey: ["pos", "order-whatsapp", primaryReceiptOrderId],
+      });
+    },
+    onError: (err: unknown) => {
+      if (axios.isAxiosError(err)) {
+        const msg =
+          (err.response?.data as { message?: string } | undefined)?.message ??
+          err.message;
+        setWaActionMessage(msg);
+      } else {
+        setWaActionMessage("Unable to resend WhatsApp receipt.");
+      }
+    },
   });
 
   const drawerOrders: OrderView[] = (() => {
@@ -1439,6 +1476,84 @@ export function DashboardOrderDrawer({
                       </span>
                     )}
                   </div>
+
+                  {order.allergyAlert && (
+                    <div
+                      data-testid="drawer-allergy-alert"
+                      className="rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-2.5 py-2 text-[11px] font-bold text-[#B91C1C]"
+                    >
+                      *** SEVERE ALLERGY ALERT ***
+                      {order.allergyNote?.trim() ? ` — ${order.allergyNote.trim()}` : ""}
+                    </div>
+                  )}
+
+                  {((order.loyaltyAppliedPaise ?? 0) > 0 || order.loyaltyClaimCode) && (
+                    <div className="rounded-lg border border-[#E4D8C3] bg-[#FFFDF8] px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      {(order.loyaltyAppliedPaise ?? 0) > 0 && (
+                        <span className="font-bold text-[#3F6B3A]">
+                          Loyalty Redeemed: −{formatInr((order.loyaltyAppliedPaise ?? 0) / 100)}
+                        </span>
+                      )}
+                      {order.loyaltyClaimCode && (
+                        <span className="font-mono font-bold text-[#5C3D26]">
+                          Reward Code: {order.loyaltyClaimCode}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {isOrderPaidOrPartial && (
+                    <div
+                      data-testid="drawer-whatsapp-status"
+                      className="rounded-lg border border-[#E4D8C3] bg-[#FFFDF8] px-2.5 py-2 flex flex-col gap-1.5 text-[11px]"
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-bold text-[#5C3D26]">
+                          WhatsApp Receipt:{" "}
+                          <span className="font-mono">
+                            {whatsappQuery.data?.status ??
+                              order.whatsappStatus ??
+                              "NOT_REQUESTED"}
+                          </span>
+                          {(whatsappQuery.data?.maskedPhone || order.whatsappMaskedPhone) && (
+                            <span className="text-[#7A6A5A] ml-1">
+                              ({whatsappQuery.data?.maskedPhone ?? order.whatsappMaskedPhone})
+                            </span>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={resendWaMutation.isPending}
+                          onClick={() => resendWaMutation.mutate(undefined)}
+                          className="px-2 py-1 rounded bg-[#5C3D26] text-white text-[10px] font-bold hover:bg-[#3B2A1E] disabled:opacity-50 cursor-pointer"
+                        >
+                          {resendWaMutation.isPending ? "Sending..." : "Resend WhatsApp"}
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="tel"
+                          value={waEditPhone}
+                          onChange={(e) => setWaEditPhone(e.target.value)}
+                          placeholder="Edit mobile (+9198...) & Send"
+                          className="flex-1 h-7 px-2 rounded border border-[#D9CDB8] bg-white text-[11px] text-[#3B2A1E] outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={!waEditPhone.trim() || resendWaMutation.isPending}
+                          onClick={() => resendWaMutation.mutate(waEditPhone)}
+                          className="h-7 px-2 rounded border border-[#D9CDB8] bg-[#FAF3E6] text-[10px] font-bold text-[#5C3D26] disabled:opacity-50 cursor-pointer"
+                        >
+                          Update &amp; Send
+                        </button>
+                      </div>
+                      {waActionMessage && (
+                        <p className="text-[10.5px] font-semibold text-[#8B5E3C] m-0">
+                          {waActionMessage}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   <div className="pt-2 border-t border-dashed border-[#E4D8C3] flex flex-col gap-1.5">
                     <div className="flex items-center justify-between gap-2">

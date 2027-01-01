@@ -678,6 +678,15 @@ export function DashboardBreakdown({
               {paymentStats.topTender}
             </strong>
           </span>
+          {(summary?.loyaltyRedeemedAmount ?? 0) > 0 && (
+            <span data-testid="loyalty-redeemed-drawer-summary" className="text-[#5C3D26]">
+              Loyalty Points Redeemed (Non-Cash):{" "}
+              <strong className="font-bold">
+                {formatInr(summary?.loyaltyRedeemedAmount ?? 0)}
+              </strong>{" "}
+              ({summary?.loyaltyRedeemedOrderCount ?? 0} orders)
+            </span>
+          )}
         </footer>
       </section>
     </div>

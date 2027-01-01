@@ -77,6 +77,13 @@ export function computeSummaryFromOrders(orders: OrderView[]): AnalyticsSummary 
     (sum, o) => sum + resolveOrderRefundSummary(o).refundedAmount,
     0,
   );
+  const loyaltyRedeemedOrders = settledOrders.filter(
+    (o) => (o.loyaltyAppliedPaise ?? 0) > 0,
+  );
+  const loyaltyRedeemedAmount = loyaltyRedeemedOrders.reduce(
+    (sum, o) => sum + (o.loyaltyAppliedPaise ?? 0) / 100,
+    0,
+  );
 
   return analyticsSummarySchema.parse({
     grossSalesRevenue,
@@ -87,6 +94,8 @@ export function computeSummaryFromOrders(orders: OrderView[]): AnalyticsSummary 
     totalTaxCollected,
     cgst,
     sgst,
+    loyaltyRedeemedAmount,
+    loyaltyRedeemedOrderCount: loyaltyRedeemedOrders.length,
     paymentBreakdown,
   });
 }
