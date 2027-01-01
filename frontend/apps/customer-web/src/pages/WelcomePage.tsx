@@ -169,7 +169,7 @@ export function WelcomePage({ hotelCode, tableCode }: WelcomePageProps) {
           <main
             id="main-content"
             tabIndex={-1}
-            className="flex min-h-0 flex-1 flex-col justify-start gap-4 overflow-y-auto overscroll-y-contain px-4 py-4"
+            className="flex min-h-0 flex-1 flex-col justify-start gap-4 overflow-y-auto overscroll-y-contain px-4 py-4 [&>*]:shrink-0"
           >
             {/* 2. Featured Dish Hero */}
             <section aria-label="Featured culinary presentation" className="w-full">

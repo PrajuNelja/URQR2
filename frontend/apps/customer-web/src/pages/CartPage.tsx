@@ -9,6 +9,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { OfflineBufferedIcon } from "../components/icons/UrqrCustomerIcons";
+import { CheckoutGuestLoyaltyCard } from "../components/LoyaltyAndGuestPanel";
 import { ErrorRecoveryState } from "../components/CustomerStates";
 import { StitchCartHeader } from "../components/stitch/StitchCartHeader";
 import { StitchCartItemCard } from "../components/stitch/StitchCartItemCard";
@@ -48,6 +49,16 @@ export function CartPage() {
   const items = useCartStore((state) => state.items);
   const appliedCoupon = useCartStore((state) => state.appliedCoupon);
   const customerName = useCartStore((state) => state.customerName);
+  const customerPhone = useCartStore((state) => state.customerPhone);
+  const allergyAlert = useCartStore((state) => state.allergyAlert);
+  const allergyNote = useCartStore((state) => state.allergyNote);
+  const guestLocale = useSessionStore((state) => state.guestLocale);
+  const loyaltyWalletId = useSessionStore((s) => s.loyaltyWalletId);
+  const anonymousLoyaltyToken = useSessionStore((s) => s.anonymousLoyaltyToken);
+  const [selectedLoyaltyWalletId, setSelectedLoyaltyWalletId] = useState<string | undefined>(
+    loyaltyWalletId ?? undefined,
+  );
+  const [guestValidationError, setGuestValidationError] = useState<string | null>(null);
   const incrementItem = useCartStore((state) => state.incrementItem);
   const decrementItem = useCartStore((state) => state.decrementItem);
   const removeItem = useCartStore((state) => state.removeItem);
@@ -178,7 +189,11 @@ export function CartPage() {
           key: createIdempotencyKey(),
         };
       }
-      const payload = toOrderPayload();
+      const payload = toOrderPayload({
+        guestLocale,
+        loyaltyWalletId: selectedLoyaltyWalletId ?? loyaltyWalletId ?? undefined,
+        anonymousToken: anonymousLoyaltyToken ?? undefined,
+      });
       return createPublicOrder(
         hotelCode,
         tableCode,
@@ -234,6 +249,18 @@ export function CartPage() {
     ) {
       return;
     }
+    const mode = (menu?.loyaltyCustomerDetailsMode ?? "OPTIONAL_DETAILS").toUpperCase();
+    if (menu?.loyaltyEnabled !== false && mode === "REQUIRED_DETAILS") {
+      if (customerName.trim().length < 2) {
+        setGuestValidationError("Please enter your Name before placing the order.");
+        return;
+      }
+      if (customerPhone.trim().length < 7) {
+        setGuestValidationError("Please enter a valid mobile number before placing the order.");
+        return;
+      }
+    }
+    setGuestValidationError(null);
     isSubmittingRef.current = true;
     placeOrderMutation.mutate();
   };
@@ -287,7 +314,7 @@ export function CartPage() {
           <main
             id="main-content"
             tabIndex={-1}
-            className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-y-contain px-3.5 py-4"
+            className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-y-contain px-3.5 py-4 [&>*]:shrink-0"
           >
             <section
               data-testid="empty-cart-state"
@@ -324,7 +351,7 @@ export function CartPage() {
             <main
               id="main-content"
               tabIndex={-1}
-              className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-y-contain px-3.5 pb-5 pt-3"
+              className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-y-contain px-3.5 pb-5 pt-3 [&>*]:shrink-0"
             >
               {/* Live Offer Refresh Notice (Scenario 3.24) */}
               {priceUpdatedNotice ? (
@@ -344,7 +371,7 @@ export function CartPage() {
               ) : null}
 
               {/* Cart Items Section */}
-              <ul className="flex flex-col gap-2.5" aria-label="Cart items">
+              <ul className="flex shrink-0 flex-col gap-2.5" aria-label="Cart items">
                 {items.map((item) => (
                   <StitchCartItemCard
                     key={item.lineKey}
@@ -375,6 +402,66 @@ export function CartPage() {
                 previousOrderCount={activeTableOrders.length}
                 estimatedWaitLabel={estimatedWaitLabel}
               />
+
+              {/* Feature 4: Severe Allergy Alert Toggle & Shared-Kitchen Disclaimer */}
+              {menu?.allergyAlertEnabled !== false ? (
+                <section
+                  data-testid="cart-allergy-alert-section"
+                  className="flex flex-col gap-2 rounded-[16px] border border-[#F3D9A4] bg-[#FEF6E7] p-3.5 text-xs"
+                >
+                  <label className="flex items-start gap-2 font-bold text-[#78350F] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      data-testid="cart-allergy-checkbox"
+                      checked={allergyAlert}
+                      onChange={(e) => setCustomerDetails({ allergyAlert: e.target.checked })}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#B91C1C]"
+                    />
+                    <span>Severe Food Allergy? Flag Kitchen KDS &amp; KOT</span>
+                  </label>
+                  {allergyAlert ? (
+                    <input
+                      type="text"
+                      data-testid="cart-allergy-note"
+                      maxLength={250}
+                      value={allergyNote}
+                      onChange={(e) => setCustomerDetails({ allergyNote: e.target.value })}
+                      placeholder="Specify allergen (e.g., No peanuts, fatal dairy allergy)"
+                      className="h-9 rounded-[10px] border border-[#FCA5A5] bg-white px-2.5 text-xs text-[#2B1F17] outline-none"
+                    />
+                  ) : null}
+                  {menu?.crossContactDisclaimer ? (
+                    <p className="m-0 text-[10.5px] leading-snug text-[#92400E]">
+                      {menu.crossContactDisclaimer}
+                    </p>
+                  ) : null}
+                </section>
+              ) : null}
+
+              {/* Feature 5: Enforce Required Details before Order Placement when Platform Policy mandates */}
+              {menu?.loyaltyEnabled !== false &&
+              (menu?.loyaltyCustomerDetailsMode ?? "OPTIONAL_DETAILS").toUpperCase() ===
+                "REQUIRED_DETAILS" ? (
+                <CheckoutGuestLoyaltyCard
+                  scope={
+                    hotelCode === CHAIR_ROUTE_SENTINEL
+                      ? { chairCode: tableCode, t: qrToken }
+                      : { hotelCode, tableCode, qrToken }
+                  }
+                  loyaltyEnabled={menu?.loyaltyEnabled ?? true}
+                  detailsMode={menu?.loyaltyCustomerDetailsMode ?? "REQUIRED_DETAILS"}
+                  customerName={customerName}
+                  customerPhone={customerPhone}
+                  onCustomerDetailsChange={(next) => {
+                    setGuestValidationError(null);
+                    setCustomerDetails(next);
+                  }}
+                  onRedeemSelectionChange={(sel) => {
+                    if (sel.walletId) setSelectedLoyaltyWalletId(sel.walletId);
+                  }}
+                  externalError={guestValidationError}
+                />
+              ) : null}
 
               {placeOrderMutation.isError ? (
                 isCustomerApiError(placeOrderMutation.error) &&

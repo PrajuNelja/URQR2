@@ -2,7 +2,25 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import type { PublicMenuItem } from "@urqr/types";
-import { Bell, Leaf, ShoppingCart, X } from "lucide-react";
+import {
+  Bell,
+  CakeSlice,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CupSoda,
+  Flame,
+  Languages,
+  Layers,
+  LayoutGrid,
+  Leaf,
+  ShoppingCart,
+  SlidersHorizontal,
+  Utensils,
+  UtensilsCrossed,
+  X,
+  Zap,
+} from "lucide-react";
 import {
   OfflineBufferedIcon,
   OrderTrackerIcon,
@@ -22,7 +40,7 @@ import {
   fetchPublicMenu,
   isCustomerApiError,
 } from "../lib/customerApi";
-import { isOrderSettledPaid } from "../lib/money";
+import { formatHappyHourEndsAt, isOrderSettledPaid } from "../lib/money";
 import { customerQueryKeys } from "../lib/queryClient";
 import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { useActiveTableOrders } from "../lib/useActiveTableOrders";
@@ -46,9 +64,16 @@ export function CustomerMenuPage({
   const isOnline = useOnlineStatus();
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategoryId, setActiveCategoryId] = useState<string>("all");
-  const [foodFilter, setFoodFilter] = useState<"all" | "veg" | "non-veg">("all");
+  const [foodFilter, setFoodFilter] = useState<"all" | "veg" | "egg" | "jain" | "non-veg">("all");
+  const [excludedAllergens, setExcludedAllergens] = useState<string[]>([]);
+  const [mildOnly, setMildOnly] = useState(false);
+  const [offersOnly, setOffersOnly] = useState(false);
   const [isFoodFilterOpen, setIsFoodFilterOpen] = useState(false);
+  const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const foodFilterRef = useRef<HTMLDivElement | null>(null);
+  const langMenuRef = useRef<HTMLDivElement | null>(null);
+  const guestLocale = useSessionStore((state) => state.guestLocale);
+  const setGuestLocale = useSessionStore((state) => state.setGuestLocale);
 
   useEffect(() => {
     const handleOutsideClick = (event: PointerEvent) => {
@@ -58,11 +83,18 @@ export function CustomerMenuPage({
       ) {
         setIsFoodFilterOpen(false);
       }
+      if (
+        langMenuRef.current &&
+        !langMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsLangMenuOpen(false);
+      }
     };
 
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setIsFoodFilterOpen(false);
+        setIsLangMenuOpen(false);
       }
     };
 
@@ -193,11 +225,12 @@ export function CustomerMenuPage({
     error,
     refetch,
   } = useQuery({
-    queryKey: customerQueryKeys.menu(hotelCode, tableCode, qrToken),
+    queryKey: customerQueryKeys.menu(hotelCode, tableCode, qrToken, guestLocale),
     queryFn: ({ signal }) =>
       fetchPublicMenu(hotelCode, tableCode, {
         signal,
         qrToken: qrToken ?? undefined,
+        lang: guestLocale,
       }),
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
@@ -206,6 +239,9 @@ export function CustomerMenuPage({
 
   useEffect(() => {
     if (menu) {
+      if (menu.activeLocale && menu.activeLocale !== guestLocale && typeof document !== "undefined") {
+        document.documentElement.lang = menu.activeLocale;
+      }
       syncMenuItemPrices(menu.items);
       setTableMetadata(
         menu.hotelName,
@@ -216,7 +252,7 @@ export function CustomerMenuPage({
         }),
       );
     }
-  }, [hotelCode, menu, setTableMetadata, syncMenuItemPrices, tableCode]);
+  }, [guestLocale, hotelCode, menu, setTableMetadata, syncMenuItemPrices, tableCode]);
 
   const categoryTabs = useMemo(() => {
     if (!menu) return [];
@@ -235,22 +271,39 @@ export function CustomerMenuPage({
       }
       const itemType = item.dietaryType?.trim().toUpperCase();
       if (foodFilter === "veg") {
-        if (itemType === "ALL" || itemType === "NON_VEG") return false;
-        if (itemType !== "VEG" && !item.veg) return false;
+        if (itemType === "ALL" || itemType === "NON_VEG" || itemType === "EGG") return false;
+        if (itemType !== "VEG" && itemType !== "JAIN" && !item.veg) return false;
+      }
+      if (foodFilter === "egg") {
+        if (itemType !== "EGG") return false;
+      }
+      if (foodFilter === "jain") {
+        if (itemType !== "JAIN") return false;
       }
       if (foodFilter === "non-veg") {
-        if (itemType === "ALL" || itemType === "VEG") return false;
+        if (itemType === "ALL" || itemType === "VEG" || itemType === "JAIN") return false;
         if (itemType !== "NON_VEG" && item.veg) return false;
       }
+      if (excludedAllergens.length > 0 && item.allergens?.length) {
+        if (excludedAllergens.some((a) => item.allergens!.includes(a))) {
+          return false;
+        }
+      }
+      if (mildOnly && item.spiceLevel === "SPICY") {
+        return false;
+      }
+      if (offersOnly && !(item.promo?.promoApplied)) {
+        return false;
+      }
       if (needle) {
-        const haystack = `${item.name} ${item.description ?? ""}`.toLowerCase();
+        const haystack = `${item.name} ${item.englishName ?? ""} ${item.description ?? ""}`.toLowerCase();
         if (!haystack.includes(needle)) {
           return false;
         }
       }
       return true;
     });
-  }, [menu, activeCategoryId, foodFilter, searchQuery]);
+  }, [menu, activeCategoryId, foodFilter, excludedAllergens, mildOnly, offersOnly, searchQuery]);
 
   const isPackageDisabled =
     isError &&
@@ -353,9 +406,11 @@ export function CustomerMenuPage({
     const matching = items.filter((entry) => entry.menuItemId === menuItemId);
     const addonCounts: Record<string, number> = {};
     let notes = "";
+    let spiceLevel: string | undefined;
     let comboSelections: Record<string, string> | undefined;
     for (const entry of matching) {
       if (!notes && entry.notes) notes = entry.notes;
+      if (!spiceLevel && entry.spiceLevel) spiceLevel = entry.spiceLevel;
       if (!comboSelections && entry.comboSelections) {
         comboSelections = entry.comboSelections;
       }
@@ -369,6 +424,7 @@ export function CustomerMenuPage({
       comboSelections,
       activeAddonKinds: Object.keys(addonCounts).length,
       notes,
+      spiceLevel,
     };
   };
 
@@ -435,34 +491,34 @@ export function CustomerMenuPage({
             : `Cart updated: ${totals.itemCount} ${totals.itemCount === 1 ? "dish" : "dishes"} selected.`}
         </div>
 
-        {/* Stitch Mobile Top Bar matching menu_verdant_home_mobile/code.html:109-123 */}
-        <header className="z-20 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] px-4 py-2.5">
-          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+        {/* Clean Single-Row Hospitality Header: Full Hotel Name + Seat Subtitle on left, Language + Call Waiter on right */}
+        <header className="z-20 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] px-3 py-2.5 min-[360px]:px-3.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             {hotelCode === CHAIR_ROUTE_SENTINEL ? (
               <Link
                 to="/c/$chairCode/welcome"
                 params={{ chairCode: tableCode }}
                 search={qrToken ? { t: qrToken } : {}}
                 aria-label="Back to welcome"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] bg-[var(--urqr-primary)] text-[var(--urqr-on-primary)] transition-colors hover:bg-[var(--urqr-primary-active)]"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#5C3D26] text-white shadow-2xs transition-colors hover:bg-[#49301D]"
               >
-                <Leaf className="h-4 w-4" aria-hidden="true" />
+                <Leaf className="h-4.5 w-4.5" aria-hidden="true" />
               </Link>
             ) : (
               <Link
                 to="/h/$hotelCode/t/$tableCode/welcome"
                 params={{ hotelCode, tableCode }}
                 aria-label="Back to welcome"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] bg-[var(--urqr-primary)] text-[var(--urqr-on-primary)] transition-colors hover:bg-[var(--urqr-primary-active)]"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#5C3D26] text-white shadow-2xs transition-colors hover:bg-[#49301D]"
               >
-                <Leaf className="h-4 w-4" aria-hidden="true" />
+                <Leaf className="h-4.5 w-4.5" aria-hidden="true" />
               </Link>
             )}
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate font-[var(--urqr-font-display)] text-[16px] font-semibold leading-tight text-[var(--urqr-text)]">
+              <span className="line-clamp-2 font-[var(--urqr-font-display)] text-[14px] font-bold leading-snug text-[#3B2A1E] min-[390px]:text-[15px]">
                 {menu?.hotelName ?? (hotelCode === CHAIR_ROUTE_SENTINEL ? "URQR" : hotelCode)}
               </span>
-              <span className="truncate text-[12px] font-medium leading-tight text-[var(--urqr-text-muted)]">
+              <span className="truncate text-[11px] font-semibold leading-tight text-[#7A6A5A]">
                 {formatCustomerSeatLabel({
                   hotelCode,
                   tableCode,
@@ -472,15 +528,83 @@ export function CustomerMenuPage({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
+            {menu?.multilingualEnabled && (menu.enabledLocales?.length ?? 0) > 1 ? (
+              <div ref={langMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  data-testid="customer-lang-switcher"
+                  aria-label="Switch menu language"
+                  aria-haspopup="menu"
+                  aria-expanded={isLangMenuOpen}
+                  onClick={() => setIsLangMenuOpen((open) => !open)}
+                  className="urqr-focus inline-flex h-9 cursor-pointer items-center gap-1 rounded-full border border-[#D8C9B0] bg-[#FFFDF8] px-2 text-[11px] font-bold text-[#3B2A1E] shadow-2xs transition hover:border-[#8B5E3C]"
+                >
+                  <Languages className="h-3.5 w-3.5 text-[#8B5E3C]" aria-hidden="true" />
+                  <span>
+                    {(() => {
+                      const activeLoc = menu.activeLocale ?? guestLocale;
+                      if (activeLoc === "hi") return "हिन्दी";
+                      if (activeLoc === "kn") return "ಕನ್ನಡ";
+                      if (activeLoc === "ta") return "தமிழ்";
+                      return "EN";
+                    })()}
+                  </span>
+                  <ChevronDown className="h-3 w-3 text-[#7A6A5A]" aria-hidden="true" />
+                </button>
+
+                {isLangMenuOpen ? (
+                  <div
+                    role="menu"
+                    aria-label="Menu languages"
+                    className="absolute right-0 top-full z-50 mt-1.5 w-[156px] rounded-xl border border-[#E4D8C3] bg-[#FFFDF8] p-1 shadow-xl"
+                  >
+                    {(menu.enabledLocales ?? ["en"]).map((loc) => {
+                      const active = (menu.activeLocale ?? guestLocale) === loc;
+                      const label =
+                        loc === "hi"
+                          ? "हिन्दी (Hindi)"
+                          : loc === "kn"
+                            ? "ಕನ್ನಡ (Kannada)"
+                            : loc === "ta"
+                              ? "தமிழ் (Tamil)"
+                              : "English (EN)";
+                      return (
+                        <button
+                          key={loc}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          data-testid={`lang-btn-${loc}`}
+                          onClick={() => {
+                            setGuestLocale(loc);
+                            setIsLangMenuOpen(false);
+                          }}
+                          className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-semibold transition ${
+                            active
+                              ? "bg-[#5C3D26] text-white"
+                              : "text-[#3B2A1E] hover:bg-[#FAF3E6]"
+                          }`}
+                        >
+                          <span>{label}</span>
+                          {active ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             {hotelCode === CHAIR_ROUTE_SENTINEL ? (
               <Link
                 to="/c/$chairCode/assistance"
                 params={{ chairCode: tableCode }}
                 search={qrToken ? { t: qrToken } : {}}
                 aria-label="Call waiter"
+                title="Call waiter"
                 data-testid="customer-call-waiter"
-                className="urqr-focus inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--urqr-border)] bg-[var(--urqr-surface)] text-[var(--urqr-text)] transition-colors hover:bg-[var(--urqr-surface-container)]"
+                className="urqr-focus inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E4D8C3] bg-[#FFFDF8] text-[#5C3D26] shadow-2xs transition-colors hover:bg-[#FAF3E6]"
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
               </Link>
@@ -490,28 +614,13 @@ export function CustomerMenuPage({
                 params={{ hotelCode, tableCode }}
                 search={qrToken ? { qr_token: qrToken } : {}}
                 aria-label="Call waiter"
+                title="Call waiter"
                 data-testid="customer-call-waiter"
-                className="urqr-focus inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--urqr-border)] bg-[var(--urqr-surface)] text-[var(--urqr-text)] transition-colors hover:bg-[var(--urqr-surface-container)]"
+                className="urqr-focus inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E4D8C3] bg-[#FFFDF8] text-[#5C3D26] shadow-2xs transition-colors hover:bg-[#FAF3E6]"
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
               </Link>
             )}
-            {trackActiveOrderLink}
-            <Link
-              to="/cart"
-              aria-label="View cart items"
-              className="urqr-focus relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--urqr-border)] bg-[var(--urqr-surface)] text-[var(--urqr-text)] transition-colors hover:bg-[var(--urqr-surface-container)]"
-            >
-              <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-              {totals.itemCount > 0 ? (
-                <span
-                  role="status"
-                  className="absolute -right-1 -top-1 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--urqr-primary)] px-1 text-[11px] font-semibold text-[var(--urqr-on-primary)]"
-                >
-                  {totals.itemCount}
-                </span>
-              ) : null}
-            </Link>
           </div>
         </header>
 
@@ -532,7 +641,7 @@ export function CustomerMenuPage({
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain bg-[var(--urqr-bg)] px-2.5 pb-5 pt-3 min-[360px]:px-3.5"
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain bg-[var(--urqr-bg)] px-2.5 pb-5 pt-3 min-[360px]:px-3.5 [&>*]:shrink-0"
         >
           <h1 className="urqr-visually-hidden">Restaurant Menu</h1>
 
@@ -576,12 +685,12 @@ export function CustomerMenuPage({
                   }
                 />
               ) : null}
-              {/* Search & Filter Bar */}
+              {/* Search, Filter, Track Order & Cart Row */}
               <section aria-label="Filter menu items" className="flex flex-col gap-2">
                 <div role="search">
                   <form
                     onSubmit={(event) => event.preventDefault()}
-                    className="flex items-center gap-2"
+                    className="flex items-center gap-1.5"
                   >
                     <div className="relative min-w-0 flex-1">
                       <label htmlFor="customer-menu-search" className="urqr-visually-hidden">
@@ -597,11 +706,11 @@ export function CustomerMenuPage({
                         type="search"
                         value={searchQuery}
                         onChange={(event) => setSearchQuery(event.target.value)}
-                        placeholder="Search dishes..."
+                        placeholder="Search dishes, combos..."
                         autoCorrect="off"
                         autoCapitalize="none"
                         spellCheck={false}
-                        className="w-full rounded-full border border-[var(--urqr-border)] bg-[var(--urqr-surface)] py-1.5 pl-9 pr-8 text-[14px] leading-[20px] text-[var(--urqr-text)] placeholder:text-[var(--urqr-text-muted)] focus:border-[var(--urqr-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--urqr-primary)]"
+                        className="h-[40px] w-full rounded-[12px] border border-[#E4D8C3] bg-[#FFFDF8] pl-9 pr-8 text-[13.5px] leading-[20px] text-[#3B2A1E] placeholder:text-[#8C7D6E] focus:border-[#8B5E3C] focus:outline-none focus:ring-1 focus:ring-[#8B5E3C]"
                       />
                       {searchQuery ? (
                         <button
@@ -616,6 +725,11 @@ export function CustomerMenuPage({
                     </div>
 
                     <div ref={foodFilterRef} className="relative shrink-0">
+  {(() => {
+    const activeExtraFilterCount =
+      excludedAllergens.length + (mildOnly ? 1 : 0);
+    const hasAnyFilter = foodFilter !== "all" || activeExtraFilterCount > 0;
+    return (
   <button
     type="button"
     aria-label="Food filter"
@@ -623,31 +737,22 @@ export function CustomerMenuPage({
     aria-expanded={isFoodFilterOpen}
     aria-controls="customer-food-filter-menu"
     onClick={() => setIsFoodFilterOpen((open) => !open)}
-    className={`urqr-focus inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full border transition-colors ${
+    className={`urqr-focus relative inline-flex h-[40px] w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] border transition-colors ${
       foodFilter === "veg"
         ? "border-[var(--urqr-veg)] bg-[var(--urqr-veg-bg)] text-[var(--urqr-veg)]"
         : foodFilter === "non-veg"
           ? "border-[var(--urqr-nonveg)] bg-[var(--urqr-nonveg-bg)] text-[var(--urqr-nonveg)]"
-          : "border-[var(--urqr-border)] bg-[var(--urqr-surface)] text-[var(--urqr-text)] hover:bg-[var(--urqr-surface-alt)]"
+          : hasAnyFilter
+            ? "border-[#5C3D26] bg-[#FAF3E6] text-[#5C3D26]"
+            : "border-[#E4D8C3] bg-[#FFFDF8] text-[#5C3D26] hover:bg-[#FAF3E6]"
     }`}
   >
     {foodFilter === "all" ? (
-      <svg
-        width="22"
-        height="22"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        aria-hidden="true"
-      >
-        <path d="M4 6H20 M7 12H17 M10 18H14" />
-      </svg>
+      <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
     ) : (
       <svg
-        width="24"
-        height="24"
+        width="20"
+        height="20"
         viewBox="0 0 24 24"
         fill="none"
         aria-hidden="true"
@@ -664,18 +769,49 @@ export function CustomerMenuPage({
         <circle cx="12" cy="12" r="4.5" fill="currentColor" />
       </svg>
     )}
+    {activeExtraFilterCount > 0 ? (
+      <span
+        aria-hidden="true"
+        className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#5C3D26] px-1 text-[9.5px] font-bold text-white"
+      >
+        {activeExtraFilterCount}
+      </span>
+    ) : null}
   </button>
+    );
+  })()}
 
   {isFoodFilterOpen ? (
     <div
       id="customer-food-filter-menu"
       role="menu"
       aria-label="Filter dishes"
-      className="absolute right-0 top-full z-50 mt-2 w-[144px] rounded-xl border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-0.5 shadow-xl"
+      className="absolute right-0 top-full z-50 mt-2 w-[232px] rounded-[14px] border border-[#E4D8C3] bg-[#FFFDF8] p-2.5 shadow-xl"
     >
+      <div className="mb-1.5 flex items-center justify-between px-1">
+        <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#7A6A5A]">
+          Dietary Preference
+        </span>
+        {foodFilter !== "all" || excludedAllergens.length > 0 || mildOnly ? (
+          <button
+            type="button"
+            onClick={() => {
+              setFoodFilter("all");
+              setExcludedAllergens([]);
+              setMildOnly(false);
+            }}
+            className="cursor-pointer text-[10.5px] font-bold text-[#8B5E3C] hover:underline"
+          >
+            Reset
+          </button>
+        ) : null}
+      </div>
+
       {([
         { value: "all", label: "All" },
         { value: "veg", label: "Veg" },
+        { value: "egg", label: "Egg" },
+        { value: "jain", label: "Jain" },
         { value: "non-veg", label: "Non-Veg" },
       ] as const).map((option) => {
         const selected = foodFilter === option.value;
@@ -695,12 +831,14 @@ export function CustomerMenuPage({
             aria-checked={selected}
             onClick={() => {
               setFoodFilter(option.value);
-              setIsFoodFilterOpen(false);
+              if (option.value === "all") {
+                setIsFoodFilterOpen(false);
+              }
             }}
-            className={`flex min-h-8 w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-xs transition-colors ${
+            className={`flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left text-xs transition-colors ${
               selected
-                ? "bg-[var(--urqr-surface-alt)] font-semibold text-[var(--urqr-text)]"
-                : "text-[var(--urqr-text-secondary)] hover:bg-[var(--urqr-surface-alt)]"
+                ? "bg-[#FAF3E6] font-semibold text-[#3B2A1E]"
+                : "text-[#5E4F42] hover:bg-[#FAF3E6]/70"
             }`}
           >
             <span
@@ -720,37 +858,174 @@ export function CustomerMenuPage({
             <span className="flex-1">{option.label}</span>
 
             {selected ? (
-              <svg
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M5 12l5 5L20 7" />
-              </svg>
+              <Check className="h-3.5 w-3.5 shrink-0 text-[#5C3D26]" aria-hidden="true" />
             ) : null}
           </button>
         );
       })}
+
+      <div className="my-2 border-t border-[#E4D8C3]" />
+
+      <p className="mb-1.5 px-1 text-[10.5px] font-bold uppercase tracking-wider text-[#7A6A5A]">
+        Allergens &amp; Spice
+      </p>
+      <div className="flex flex-wrap gap-1.5 px-0.5">
+        {[
+          { code: "GLUTEN", label: "Gluten-Free" },
+          { code: "DAIRY", label: "Dairy-Free" },
+          { code: "NUTS", label: "Nut-Free" },
+        ].map((al) => {
+          const active = excludedAllergens.includes(al.code);
+          return (
+            <button
+              key={al.code}
+              type="button"
+              onClick={() =>
+                setExcludedAllergens((prev) =>
+                  prev.includes(al.code)
+                    ? prev.filter((x) => x !== al.code)
+                    : [...prev, al.code],
+                )
+              }
+              className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                active
+                  ? "border-[#3F6B3A] bg-[#EEF6EC] text-[#3F6B3A]"
+                  : "border-[#E4D8C3] bg-white text-[#5E4F42] hover:bg-[#FAF3E6]"
+              }`}
+            >
+              {al.label}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMildOnly((v) => !v)}
+          className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+            mildOnly
+              ? "border-[#3F6B3A] bg-[#EEF6EC] text-[#3F6B3A]"
+              : "border-[#E4D8C3] bg-white text-[#5E4F42] hover:bg-[#FAF3E6]"
+          }`}
+        >
+          Mild Only
+        </button>
+      </div>
     </div>
   ) : null}
 </div>
+
+                    {trackActiveOrderLink}
+
+                    <Link
+                      to="/cart"
+                      aria-label="View cart items"
+                      title="View cart items"
+                      className="urqr-focus relative inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[12px] border border-[#E4D8C3] bg-[#FFFDF8] text-[#5C3D26] shadow-2xs transition-colors hover:bg-[#FAF3E6]"
+                    >
+                      <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+                      {totals.itemCount > 0 ? (
+                        <span
+                          role="status"
+                          className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#B91C1C] px-1 text-[10px] font-bold text-white"
+                        >
+                          {totals.itemCount}
+                        </span>
+                      ) : null}
+                    </Link>
                   </form>
                 </div>
 
-                {/* Category Tabs */}
+                {/* Contextual Allergen & Spice Strip: shown when guest picks a Diet filter or Allergen/Spice preference inside Filter menu */}
+                {foodFilter !== "all" || excludedAllergens.length > 0 || mildOnly ? (
+                  <div
+                    data-testid="active-allergen-filter-strip"
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFoodFilter("all");
+                        setExcludedAllergens([]);
+                        setMildOnly(false);
+                      }}
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#5C3D26] bg-[#5C3D26] px-2.5 py-1 text-[11px] font-bold text-white"
+                    >
+                      <span>
+                        {foodFilter === "veg"
+                          ? "Veg"
+                          : foodFilter === "non-veg"
+                            ? "Non-Veg"
+                            : foodFilter === "egg"
+                              ? "Egg"
+                              : foodFilter === "jain"
+                                ? "Jain"
+                                : "All"}
+                      </span>
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                    {[
+                      { code: "GLUTEN", label: "Gluten-Free" },
+                      { code: "DAIRY", label: "Dairy-Free" },
+                      { code: "NUTS", label: "Nut-Free" },
+                    ].map((al) => {
+                      const active = excludedAllergens.includes(al.code);
+                      return (
+                        <button
+                          key={al.code}
+                          type="button"
+                          onClick={() =>
+                            setExcludedAllergens((prev) =>
+                              prev.includes(al.code)
+                                ? prev.filter((x) => x !== al.code)
+                                : [...prev, al.code],
+                            )
+                          }
+                          className={`shrink-0 cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                            active
+                              ? "border-[#3F6B3A] bg-[#EEF6EC] text-[#3F6B3A]"
+                              : "border-[#E4D8C3] bg-[#FFFDF8] text-[#5E4F42] hover:bg-[#FAF3E6]"
+                          }`}
+                        >
+                          {al.label}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setMildOnly((v) => !v)}
+                      className={`shrink-0 cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                        mildOnly
+                          ? "border-[#3F6B3A] bg-[#EEF6EC] text-[#3F6B3A]"
+                          : "border-[#E4D8C3] bg-[#FFFDF8] text-[#5E4F42] hover:bg-[#FAF3E6]"
+                      }`}
+                    >
+                      Mild Only
+                    </button>
+                  </div>
+                ) : null}
+
+                {/* Category Pills Row (compact content-width pills with unclipped 4-side borders across all mobile widths) */}
                 <div
                   role="tablist"
                   aria-label="Menu categories"
-                  className="urqr-no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1"
+                  className="urqr-no-scrollbar -mx-0.5 flex shrink-0 items-center gap-1.5 overflow-x-auto px-1 py-1"
                 >
                   {categoryTabs.map((category, index) => {
                     const selected = activeCategoryId === category.id;
+                    const lowerName = category.name.toLowerCase();
+                    const CategoryIcon =
+                      category.id === "all"
+                        ? LayoutGrid
+                        : /combo|कॉम्बो|ಕಾಂಬೋ|காம்போ/.test(lowerName)
+                          ? Layers
+                          : /starter|स्टार्टर|ಸ್ಟಾರ್ಟರ್|தொடக்க/.test(lowerName)
+                            ? Flame
+                            : /main|मुख्य|ಮುಖ್ಯ|பிரதான/.test(lowerName)
+                              ? UtensilsCrossed
+                              : /beverage|drink|पेय|ಪಾನೀಯ|பான/.test(lowerName)
+                                ? CupSoda
+                                : /dessert|sweet|मिठाई|ಸಿಹಿ|இனிப்பு/.test(lowerName)
+                                  ? CakeSlice
+                                  : Utensils;
                     return (
                       <button
                         key={category.id}
@@ -758,19 +1033,78 @@ export function CustomerMenuPage({
                         role="tab"
                         aria-selected={selected}
                         tabIndex={selected ? 0 : -1}
-                        onClick={() => setActiveCategoryId(category.id)}
+                        onClick={() => {
+                          setActiveCategoryId(category.id);
+                          setOffersOnly(false);
+                        }}
                         onKeyDown={(event) => handleTabKeyDown(event, index)}
-                        className={`urqr-focus inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[12px] font-bold leading-[16px] transition ${
+                        className={`urqr-focus inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11.5px] font-bold leading-none transition ${
                           selected
-                            ? "border-[#8A5634] bg-[#8A5634] text-[#FFFDF9] shadow-xs"
-                            : "border-[#E6DEC8] bg-[#FAF3E6] text-[#78695B] hover:border-[#D7CBB5] hover:text-[#2B1F17]"
+                            ? "border-[1.5px] border-[#5C3D26] bg-[#5C3D26] text-white shadow-2xs"
+                            : "border border-[#DFCFB8] bg-[#FFFDF8] text-[#5E4F42] hover:border-[#8B5E3C] hover:text-[#3B2A1E]"
                         }`}
                       >
-                        {category.name}
+                        <CategoryIcon
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            selected ? "text-white" : "text-[#8B5E3C]"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>{category.name}</span>
                       </button>
                     );
                   })}
                 </div>
+
+                {/* Live Happy Hour / Active Offer Spotlight Banner */}
+                {(() => {
+                  if (menu?.combosHappyHourEnabled === false) return null;
+                  const activeHappyHourItem = menu?.items.find(
+                    (it) => it.promo?.promoApplied && it.promo.promoSource === "HAPPY_HOUR",
+                  );
+                  const activeComboItem = menu?.items.find(
+                    (it) => it.promo?.promoApplied && it.promo.isCombo,
+                  );
+                  const spotlight = activeHappyHourItem ?? activeComboItem;
+                  if (!spotlight?.promo) return null;
+                  const endsLabel = spotlight.promo.happyHourEndsAt
+                    ? formatHappyHourEndsAt(spotlight.promo.happyHourEndsAt)
+                    : null;
+                  return (
+                    <button
+                      type="button"
+                      data-testid="menu-offer-banner"
+                      onClick={() => {
+                        setActiveCategoryId("all");
+                        setOffersOnly((prev) => !prev);
+                      }}
+                      className={`flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-[14px] border px-3.5 py-2.5 text-left transition ${
+                        offersOnly
+                          ? "border-[#87451F] bg-[#FDF1E1] shadow-xs"
+                          : "border-[#F3D9A4] bg-[#FEF6E7]/90 hover:bg-[#FDF1E1]"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FDE6BF] text-[#B45309]">
+                          <Zap className="h-4 w-4 fill-current" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-[12.5px] font-extrabold text-[#3B2A1E]">
+                            {spotlight.promo.promoSource === "HAPPY_HOUR"
+                              ? "Happy Hour Live Now"
+                              : "Combos & Special Offers"}
+                          </p>
+                          <p className="truncate text-[11px] font-medium text-[#7A5B40]">
+                            {spotlight.promo.promoBadge ?? spotlight.name}
+                            {endsLabel ? ` · ${endsLabel}` : ""}
+                            {offersOnly ? " · Showing offers (tap to show all)" : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[#8B5E3C]" aria-hidden="true" />
+                    </button>
+                  );
+                })()}
               </section>
 
               {filteredItems.length === 0 ? (
@@ -782,12 +1116,15 @@ export function CustomerMenuPage({
                     setSearchQuery("");
                     setActiveCategoryId("all");
                     setFoodFilter("all");
+                    setExcludedAllergens([]);
+                    setMildOnly(false);
+                    setOffersOnly(false);
                   }}
                 />
               ) : (
                 <ul
                   aria-label="Menu items"
-                  className="grid grid-cols-2 gap-2 min-[360px]:gap-2.5 sm:gap-3"
+                  className="grid grid-cols-2 items-stretch gap-2.5 sm:gap-3"
                 >
                   {filteredItems.map((item) => {
                     const qtyInCart = getCartQuantityForMenuItem(item.id);
@@ -797,15 +1134,18 @@ export function CustomerMenuPage({
                         item={item}
                         qtyInCart={qtyInCart}
                         previousOrderQuantity={previousOrderQuantities.get(item.id) ?? 0}
+                        allergenLabels={menu?.allergenLabels}
+                        spiceLabels={menu?.spiceLabels}
                         onOpenDetail={(target) => {
                           const hasAvailableAddons = (target.addons ?? []).some(
                             (addon) => addon.available !== false,
                           );
                           const isCombo = Boolean(target.promo?.isCombo);
+                          const requiresSpice = Boolean(target.spiceRequired);
                           const isOrderable =
                             target.available && (target.promo?.orderable ?? true);
                           if (!isOrderable) return;
-                          if (hasAvailableAddons || isCombo) {
+                          if (hasAvailableAddons || isCombo || requiresSpice) {
                             const existingQty = getCartQuantityForMenuItem(target.id);
                             setSelectedMode(existingQty > 0 ? "edit" : "add");
                             setSelectedItem(target);
@@ -848,6 +1188,10 @@ export function CustomerMenuPage({
                 isEdit && existing ? existing.comboSelections : undefined
               }
               initialNotes={isEdit && existing ? existing.notes : ""}
+              initialSpiceLevel={isEdit && existing ? existing.spiceLevel : undefined}
+              allergenLabels={menu?.allergenLabels}
+              spiceLabels={menu?.spiceLabels}
+              crossContactDisclaimer={menu?.crossContactDisclaimer}
               submitLabel={isEdit ? "Update" : "Add"}
               onClose={() => setSelectedItem(null)}
               onAddToCart={(target, customization) => {
