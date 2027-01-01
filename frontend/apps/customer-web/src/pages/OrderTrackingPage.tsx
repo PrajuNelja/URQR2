@@ -5,11 +5,14 @@ import type { PublicOrderStatus } from "@urqr/types";
 import {
   ArrowRight,
   Bell,
+  Check,
+  CheckCircle2,
   ChefHat,
   Clock,
   PlusCircle,
   ReceiptText,
   ShoppingBag,
+  Utensils,
   XCircle,
 } from "lucide-react";
 import {
@@ -417,11 +420,14 @@ export function OrderTrackingPage({
     tableLabel: order?.tableLabel ?? tableLabel,
   });
   const currentHeadline =
-    activeStepIndex >= 0
-      ? TRACKING_STEPS[activeStepIndex].status === "SERVED" && isChairOrder
-        ? "Served to Chair"
-        : TRACKING_STEPS[activeStepIndex].headline
-      : "Order Cancelled";
+    order?.kitchenStatus === "CANCELLED"
+      ? order.statusLabels?.CANCELLED ?? "Order Cancelled"
+      : activeStepIndex >= 0
+        ? order?.statusLabels?.[TRACKING_STEPS[activeStepIndex].status] ??
+          (TRACKING_STEPS[activeStepIndex].status === "SERVED" && isChairOrder
+            ? "Served to Chair"
+            : TRACKING_STEPS[activeStepIndex].headline)
+        : "Order Cancelled";
 
   const unpaidBillOrders = useMemo(
     () =>
@@ -661,7 +667,7 @@ export function OrderTrackingPage({
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain bg-[var(--urqr-bg)] px-3.5 py-3"
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain bg-[var(--urqr-bg)] px-3.5 py-3 [&>*]:shrink-0"
         >
           {isLoading ? <OrderTrackingSkeleton /> : null}
 
@@ -686,83 +692,171 @@ export function OrderTrackingPage({
 
           {order ? (
             <>
-              {/* Live Status Banner Card (matches Mockup Screen 4) */}
+              {/* Elevated Live Status Hero Card (matches Mockup Screen 4) */}
               <section
                 aria-label="Current order status"
-                className="flex flex-col gap-2.5 rounded-[14px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-4 shadow-[0_2px_8px_rgba(59,42,30,0.03)]"
+                className="relative flex shrink-0 flex-col gap-3.5 overflow-hidden rounded-[18px] border border-[#DFCFB8] bg-gradient-to-br from-[#FFFDF9] via-[#FFF9EE] to-[#F6EAD6] p-4 shadow-[0_8px_22px_rgba(92,61,38,0.08)]"
               >
-                <div className="flex flex-col gap-1 min-w-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                    <span className="min-w-0 break-words font-[var(--urqr-font-mono)] text-[12px] font-semibold leading-[16px] tabular-nums text-[var(--urqr-text-muted)]">
+                {/* Top Status Row: Order Reference Chip + Live ETA Countdown Badge */}
+                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                  <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#DFCFB8] bg-white/85 px-2.5 py-1 font-[var(--urqr-font-mono)] text-[11px] font-bold leading-none tabular-nums text-[#5C3D26]">
+                    <span className="truncate">
                       {numberedOrdersNewestFirst.length > 1
                         ? `Orders ${numberedOrdersNewestFirst.map(({ order: ord }) => `#${ord.orderNumber}`).join(", ")}`
                         : `Order #${order.orderNumber}`}
                     </span>
-                    {primaryEtaBadge ? (
-                      <span
-                        data-testid="order-eta-badge"
-                        className={`inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          primaryEtaBadge.tone === "overdue"
-                            ? "bg-[#FEF6E7] text-[#B56E18] border border-[#F3D9A4]"
-                            : primaryEtaBadge.tone === "ready" ||
-                                primaryEtaBadge.tone === "done"
-                              ? "bg-[#EEF6EC] text-[#2E7D32] border border-[#A7D7A2]"
-                              : "bg-[#FDF5E8] text-[#5C3D26] border border-[#E7D4BA]"
-                        }`}
-                      >
-                        <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{primaryEtaBadge.text}</span>
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-2.5">
-                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E4D8C3] bg-[#FAF3E6] text-[#5C3D26]">
-                      <ChefHat className="h-4.5 w-4.5" aria-hidden="true" />
+                  </span>
+                  {primaryEtaBadge ? (
+                    <span
+                      data-testid="order-eta-badge"
+                      className={`inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] font-extrabold shadow-2xs ${
+                        primaryEtaBadge.tone === "overdue"
+                          ? "border border-[#F3C87B] bg-[#FEF3DC] text-[#9A4E0B]"
+                          : primaryEtaBadge.tone === "ready" ||
+                              primaryEtaBadge.tone === "done"
+                            ? "border border-[#92CE8C] bg-[#E8F6E6] text-[#1E6B24]"
+                            : "border border-[#C99B6B] bg-[#5C3D26] text-white"
+                      }`}
+                    >
+                      <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{primaryEtaBadge.text}</span>
                     </span>
-                    <div className="min-w-0">
-                      <h1 className="font-[var(--urqr-font-display)] text-[19px] font-bold leading-tight tracking-[-0.1px] text-[var(--urqr-text)]">
-                        {currentHeadline}
-                      </h1>
-                      {order.kitchenStatus !== "CANCELLED" ? (
-                        <p className="text-[11.5px] text-[var(--urqr-text-muted)]">
-                          {order.kitchenStatus === "SERVED"
-                            ? "All active dishes delivered cleanly to your seat."
-                            : "Live updates synced directly from kitchen stations."}
-                        </p>
+                  ) : null}
+                </div>
+
+                {/* Primary Focal Status Block */}
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] shadow-xs ${
+                      order.kitchenStatus === "CANCELLED"
+                        ? "bg-[#B91C1C] text-white"
+                        : order.kitchenStatus === "SERVED" || order.kitchenStatus === "READY"
+                          ? "bg-[#2E7D32] text-white"
+                          : "bg-[#5C3D26] text-white"
+                    }`}
+                  >
+                    {order.kitchenStatus === "CANCELLED" ? (
+                      <XCircle className="h-6 w-6" aria-hidden="true" />
+                    ) : order.kitchenStatus === "SERVED" || order.kitchenStatus === "READY" ? (
+                      <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
+                    ) : (
+                      <ChefHat className="h-6 w-6" aria-hidden="true" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      {order.kitchenStatus !== "CANCELLED" && order.kitchenStatus !== "SERVED" ? (
+                        <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2E7D32] opacity-75" />
+                          <span className="relative inline-flex h-2 w-2 rounded-full bg-[#2E7D32]" />
+                        </span>
                       ) : null}
+                      <span className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#87451F]">
+                        {order.kitchenStatus === "CANCELLED"
+                          ? "Order Cancelled"
+                          : order.kitchenStatus === "SERVED"
+                            ? "Completed"
+                            : "Live Kitchen Status"}
+                      </span>
                     </div>
+                    <h1 className="mt-0.5 font-[var(--urqr-font-display)] text-[20px] font-extrabold leading-tight tracking-[-0.01em] text-[#2B1F17]">
+                      {currentHeadline}
+                    </h1>
+                    {order.allergyAlert ? (
+                      <p className="mt-0.5 text-[11px] font-extrabold text-[#B91C1C]">
+                        ALLERGY ALERT FLAGGED{order.allergyNote ? `: ${order.allergyNote}` : ""}
+                      </p>
+                    ) : null}
+                    {order.kitchenStatus !== "CANCELLED" ? (
+                      <p className="mt-0.5 text-[11.5px] font-medium text-[#6D5A48]">
+                        {order.kitchenStatus === "SERVED"
+                          ? "All active dishes delivered cleanly to your seat."
+                          : "Live updates synced directly from kitchen stations."}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 
+                {/* Kitchen Station Progress Grid */}
                 {order.liveEtaEnabled !== false &&
                 order.stationProgress &&
                 order.stationProgress.length > 0 &&
                 order.kitchenStatus !== "CANCELLED" ? (
                   <div
                     data-testid="order-station-progress"
-                    className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-1.5 pt-1"
+                    className={`grid gap-2 ${
+                      order.stationProgress.length === 1 ? "grid-cols-1" : "grid-cols-2"
+                    }`}
                   >
                     {order.stationProgress.map((st) => {
                       const isDone = st.status === "READY" || st.status === "SERVED";
                       const isLate = Boolean(st.overdue || st.status === "FINISHING_UP");
+                      const pct =
+                        st.itemCount > 0
+                          ? Math.min(100, Math.round((st.completedCount / st.itemCount) * 100))
+                          : isDone
+                            ? 100
+                            : 30;
+                      const stationStateLabel = isDone
+                        ? "Ready"
+                        : isLate
+                          ? "Finishing"
+                          : st.status === "PREPARING"
+                            ? "Cooking"
+                            : "Queued";
                       return (
                         <div
                           key={st.stationCode}
                           data-testid={`station-progress-${st.stationCode}`}
-                          className={`flex min-w-0 flex-col justify-between gap-0.5 rounded-[10px] border px-2.5 py-2 text-left transition-colors ${
+                          className={`flex min-w-0 flex-col gap-1.5 rounded-[12px] border bg-white/95 px-2.5 py-2 text-left shadow-2xs transition-colors ${
                             isDone
-                              ? "border-[#A7D7A2] bg-[#EEF6EC]/70 text-[#2E7D32]"
+                              ? "border-[#9FD399] text-[#1E6B24]"
                               : isLate
-                                ? "border-[#F3D9A4] bg-[#FEF6E7] text-[#B56E18]"
-                                : "border-[var(--urqr-border)] bg-[#FAF6EE] text-[#3B2A1E]"
+                                ? "border-[#F3C87B] bg-[#FFF8EB] text-[#9A4E0B]"
+                                : "border-[#E4D8C3] text-[#2B1F17]"
                           }`}
                         >
-                          <span className="truncate text-[10.5px] font-bold leading-tight">
-                            {st.stationLabel}
+                          <div className="flex items-center justify-between gap-1.5 min-w-0">
+                            <span className="truncate text-[11.5px] font-bold leading-tight text-[#3B2A1E]">
+                              {st.stationLabel}
+                            </span>
+                            <span
+                              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide ${
+                                isDone
+                                  ? "bg-[#E8F6E6] text-[#1E6B24]"
+                                  : isLate
+                                    ? "bg-[#FEF0D4] text-[#9A4E0B]"
+                                    : "bg-[#FAF1E4] text-[#7A5B40]"
+                              }`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  isDone
+                                    ? "bg-[#2E7D32]"
+                                    : isLate
+                                      ? "bg-[#D97706]"
+                                      : "bg-[#8B5E3C]"
+                                }`}
+                              />
+                              {stationStateLabel}
+                            </span>
+                          </div>
+                          <span className="min-w-0 truncate font-[var(--urqr-font-mono)] text-[11px] font-extrabold leading-tight tabular-nums">
+                            {st.etaLabel ?? `${st.completedCount}/${st.itemCount}`}
                           </span>
-                          <span className="truncate font-[var(--urqr-font-mono)] text-[10.5px] font-semibold leading-tight tabular-nums">
-                            {st.etaLabel ?? `${st.completedCount}/${st.itemCount} Done`}
-                          </span>
+                          <div className="h-1 w-full overflow-hidden rounded-full bg-[#EFE4D2]">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                isDone
+                                  ? "bg-[#2E7D32]"
+                                  : isLate
+                                    ? "bg-[#D97706]"
+                                    : "bg-[#5C3D26]"
+                              }`}
+                              style={{ width: `${Math.max(isDone ? 100 : 28, pct)}%` }}
+                            />
+                          </div>
                         </div>
                       );
                     })}
@@ -773,7 +867,7 @@ export function OrderTrackingPage({
                   <div
                     role="status"
                     data-testid="order-cancelled-banner"
-                    className="flex items-start gap-2 rounded-[8px] border border-[var(--urqr-error-border)] bg-[var(--urqr-error-bg)] p-2.5 text-[var(--urqr-error)]"
+                    className="flex items-start gap-2 rounded-[10px] border border-[var(--urqr-error-border)] bg-[var(--urqr-error-bg)] p-2.5 text-[var(--urqr-error)]"
                   >
                     <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                     <p className="text-xs font-medium">
@@ -781,21 +875,70 @@ export function OrderTrackingPage({
                     </p>
                   </div>
                 ) : (
-                  /* Accessible & QA milestone state preserved without cluttering single-item tracker UI */
                   <ol
                     aria-label="Order milestones"
                     data-testid="tracking-progress-bars"
-                    className="urqr-visually-hidden"
+                    className="grid grid-cols-4 gap-1.5 rounded-[12px] border border-[#E4D8C3]/80 bg-white/80 p-2"
                   >
-                    {TRACKING_STEPS.map((step, index) => (
-                      <li
-                        key={step.status}
-                        aria-current={index === activeStepIndex ? "step" : undefined}
-                        data-testid={`tracking-step-${step.status}`}
-                      >
-                        {step.label}
-                      </li>
-                    ))}
+                    {TRACKING_STEPS.map((step, index) => {
+                      const isCurrent = index === activeStepIndex;
+                      const isCompleted = index < activeStepIndex;
+                      const StepIcon =
+                        step.status === "QUEUED"
+                          ? ReceiptText
+                          : step.status === "PREPARING"
+                            ? ChefHat
+                            : step.status === "READY"
+                              ? CheckCircle2
+                              : Utensils;
+                      return (
+                        <li
+                          key={step.status}
+                          aria-current={isCurrent ? "step" : undefined}
+                          data-testid={`tracking-step-${step.status}`}
+                          className="flex min-w-0 flex-col items-center gap-1 text-center"
+                        >
+                          <div className="flex w-full items-center gap-1">
+                            <span
+                              className={`h-1 flex-1 rounded-full ${
+                                isCompleted || isCurrent ? "bg-[#5C3D26]" : "bg-[#E7DAC7]"
+                              }`}
+                            />
+                            <span
+                              className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold transition ${
+                                isCurrent
+                                  ? "border-[#5C3D26] bg-[#5C3D26] text-white shadow-2xs ring-2 ring-[#5C3D26]/20"
+                                  : isCompleted
+                                    ? "border-[#2E7D32] bg-[#E8F6E6] text-[#1E6B24]"
+                                    : "border-[#DCCBB6] bg-[#FAF6EE] text-[#8C7D6E]"
+                              }`}
+                            >
+                              {isCompleted ? (
+                                <Check className="h-3 w-3" strokeWidth={2.75} aria-hidden="true" />
+                              ) : (
+                                <StepIcon className="h-3 w-3" aria-hidden="true" />
+                              )}
+                            </span>
+                            <span
+                              className={`h-1 flex-1 rounded-full ${
+                                isCompleted ? "bg-[#5C3D26]" : "bg-[#E7DAC7]"
+                              }`}
+                            />
+                          </div>
+                          <span
+                            className={`truncate text-[10px] leading-none ${
+                              isCurrent
+                                ? "font-extrabold text-[#3B2A1E]"
+                                : isCompleted
+                                  ? "font-semibold text-[#1E6B24]"
+                                  : "font-medium text-[#8C7D6E]"
+                            }`}
+                          >
+                            {step.label}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ol>
                 )}
               </section>
@@ -803,7 +946,7 @@ export function OrderTrackingPage({
               {/* Separate Per-Item Live Tracking Card */}
               <section
                 aria-label="Live tracking per item"
-                className="flex flex-col gap-3 rounded-[12px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-4"
+                className="flex shrink-0 flex-col gap-3 rounded-[12px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-4"
               >
                 <div className="flex items-center justify-between">
                   <h2 className="font-[var(--urqr-font-display)] text-[16px] font-semibold leading-[24px] text-[var(--urqr-text)]">
@@ -860,6 +1003,7 @@ export function OrderTrackingPage({
                               item={item}
                               kitchenStatus={item.kitchenStatus ?? trackedOrder.kitchenStatus}
                               liveEtaEnabled={trackedOrder.liveEtaEnabled !== false}
+                              statusLabels={trackedOrder.statusLabels}
                               elapsedSinceSyncMinutes={
                                 trackedOrder.orderId === order.orderId
                                   ? elapsedSinceSyncMinutes
@@ -877,6 +1021,7 @@ export function OrderTrackingPage({
                             item={item}
                             kitchenStatus={item.kitchenStatus ?? trackedOrder.kitchenStatus}
                             liveEtaEnabled={trackedOrder.liveEtaEnabled !== false}
+                            statusLabels={trackedOrder.statusLabels}
                             elapsedSinceSyncMinutes={
                               trackedOrder.orderId === order.orderId
                                 ? elapsedSinceSyncMinutes

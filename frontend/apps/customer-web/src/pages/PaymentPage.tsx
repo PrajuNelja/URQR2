@@ -32,6 +32,8 @@ import {
 } from "../components/icons/UrqrCustomerIcons";
 import { BillTaxBreakdownCard } from "../components/BillTaxBreakdownCard";
 import { ChairSplitBillPanel } from "../components/ChairSplitBillPanel";
+import { CheckoutGuestLoyaltyCard } from "../components/LoyaltyAndGuestPanel";
+import { attachOrderLoyaltyGuestContext } from "../lib/loyaltyApi";
 import {
   ErrorRecoveryState,
   OrderTrackingSkeleton,
@@ -118,6 +120,15 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
 
   const trackingToken = searchToken ?? storedToken ?? "";
   const [breakdownOpen, setBreakdownOpen] = useState(true);
+  const [fullPayPhone, setFullPayPhone] = useState("");
+  const [fullPayName, setFullPayName] = useState("");
+  const [fullPayLoyaltySel, setFullPayLoyaltySel] = useState<{
+    walletId?: string;
+    otpChallengeId?: string;
+    discountPaise?: number;
+    anonymousToken?: string;
+  }>({});
+  const [fullPayGuestError, setFullPayGuestError] = useState<string | null>(null);
   const [selectedCategory, setCategory] = useState<CustomerPaymentCategory>(
     storedCategory === "SELF_PAY" && storedMethod === "CASH"
       ? "WAITER_PAY"
@@ -419,6 +430,32 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
 
   const intentMutation = useMutation({
     mutationFn: async (selectedMethod: PublicPaymentIntentMethod) => {
+      if (order?.loyaltyEnabled) {
+        const hasGuestPayload = Boolean(
+          fullPayName.trim() ||
+            fullPayPhone.trim() ||
+            fullPayLoyaltySel.walletId ||
+            fullPayLoyaltySel.anonymousToken ||
+            (fullPayLoyaltySel.discountPaise ?? 0) > 0,
+        );
+        if (hasGuestPayload) {
+          await attachOrderLoyaltyGuestContext({
+            orders: [{ orderId, trackingToken }],
+            ...(fullPayName.trim() ? { customerName: fullPayName.trim() } : {}),
+            ...(fullPayPhone.trim() ? { customerPhone: fullPayPhone.trim() } : {}),
+            ...(fullPayLoyaltySel.walletId ? { walletId: fullPayLoyaltySel.walletId } : {}),
+            ...(fullPayLoyaltySel.anonymousToken
+              ? { anonymousToken: fullPayLoyaltySel.anonymousToken }
+              : {}),
+            ...((fullPayLoyaltySel.discountPaise ?? 0) > 0
+              ? { redeemDiscountPaise: fullPayLoyaltySel.discountPaise }
+              : {}),
+            ...(fullPayLoyaltySel.otpChallengeId
+              ? { otpChallengeId: fullPayLoyaltySel.otpChallengeId }
+              : {}),
+          });
+        }
+      }
       const existingKey = idempotencyKeysRef.current[selectedMethod];
       const idemKey = existingKey ?? createIdempotencyKey();
       idempotencyKeysRef.current[selectedMethod] = idemKey;
@@ -494,6 +531,35 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
 
   const groupedIntentMutation = useMutation({
     mutationFn: async (selectedMethod: "CASH" | "UPI" | "CARD") => {
+      if (order?.loyaltyEnabled) {
+        const hasGuestPayload = Boolean(
+          fullPayName.trim() ||
+            fullPayPhone.trim() ||
+            fullPayLoyaltySel.walletId ||
+            fullPayLoyaltySel.anonymousToken ||
+            (fullPayLoyaltySel.discountPaise ?? 0) > 0,
+        );
+        if (hasGuestPayload) {
+          await attachOrderLoyaltyGuestContext({
+            orders: selectedPaymentOrders.map((entry) => ({
+              orderId: entry.order.orderId,
+              trackingToken: entry.trackingToken,
+            })),
+            ...(fullPayName.trim() ? { customerName: fullPayName.trim() } : {}),
+            ...(fullPayPhone.trim() ? { customerPhone: fullPayPhone.trim() } : {}),
+            ...(fullPayLoyaltySel.walletId ? { walletId: fullPayLoyaltySel.walletId } : {}),
+            ...(fullPayLoyaltySel.anonymousToken
+              ? { anonymousToken: fullPayLoyaltySel.anonymousToken }
+              : {}),
+            ...((fullPayLoyaltySel.discountPaise ?? 0) > 0
+              ? { redeemDiscountPaise: fullPayLoyaltySel.discountPaise }
+              : {}),
+            ...(fullPayLoyaltySel.otpChallengeId
+              ? { otpChallengeId: fullPayLoyaltySel.otpChallengeId }
+              : {}),
+          });
+        }
+      }
       const key = groupIdempotencyKeyRef.current ?? createIdempotencyKey();
       groupIdempotencyKeyRef.current = key;
 
@@ -653,8 +719,41 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
   });
 
   const waiterSettlementMutation = useMutation({
-    mutationFn: async () =>
-      requestWaiterCashFallback({
+    mutationFn: async () => {
+      let netCashTotalPaise = selectedTotalPaise;
+      if (order?.loyaltyEnabled) {
+        const hasGuestPayload = Boolean(
+          fullPayName.trim() ||
+            fullPayPhone.trim() ||
+            fullPayLoyaltySel.walletId ||
+            fullPayLoyaltySel.anonymousToken ||
+            (fullPayLoyaltySel.discountPaise ?? 0) > 0,
+        );
+        if (hasGuestPayload) {
+          const attached = await attachOrderLoyaltyGuestContext({
+            orders: selectedPaymentOrders.map((entry) => ({
+              orderId: entry.order.orderId,
+              trackingToken: entry.trackingToken,
+            })),
+            ...(fullPayName.trim() ? { customerName: fullPayName.trim() } : {}),
+            ...(fullPayPhone.trim() ? { customerPhone: fullPayPhone.trim() } : {}),
+            ...(fullPayLoyaltySel.walletId ? { walletId: fullPayLoyaltySel.walletId } : {}),
+            ...(fullPayLoyaltySel.anonymousToken
+              ? { anonymousToken: fullPayLoyaltySel.anonymousToken }
+              : {}),
+            ...((fullPayLoyaltySel.discountPaise ?? 0) > 0
+              ? { redeemDiscountPaise: fullPayLoyaltySel.discountPaise }
+              : {}),
+            ...(fullPayLoyaltySel.otpChallengeId
+              ? { otpChallengeId: fullPayLoyaltySel.otpChallengeId }
+              : {}),
+          });
+          if (attached.loyaltyAppliedPaise > 0) {
+            netCashTotalPaise = Math.max(0, selectedTotalPaise - attached.loyaltyAppliedPaise);
+          }
+        }
+      }
+      return requestWaiterCashFallback({
         orderId,
         trackingToken,
         hotelCode,
@@ -662,9 +761,10 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
         chairCode: order?.chairCode,
         qrToken,
         orderNumbersText: selectedOrderNumbersText,
-        totalPaise: selectedTotalPaise,
+        totalPaise: netCashTotalPaise,
         orderIds: selectedPaymentOrders.map((entry) => entry.order.orderId),
-      }),
+      });
+    },
     onSuccess: () => {
       setPaymentSelection("CASH", "WAITER_PAY");
       markWaiterPaymentRequested(
@@ -808,6 +908,11 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
     payRemainingShareMutation.isPending ||
     waiterSettlementMutation.isPending;
 
+  const netFullPayablePaise = Math.max(
+    0,
+    selectedTotalPaise - (fullPayLoyaltySel.discountPaise ?? 0),
+  );
+
   const ctaLabel = waiterSettlementMutation.isPending
     ? "Notifying Waiter..."
     : intentMutation.isPending ||
@@ -817,16 +922,22 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
       : category === "WAITER_PAY"
         ? isWaiterRequested
           ? "Check Payment Status"
-          : "Request Waiter to Settle Bill"
+          : (fullPayLoyaltySel.discountPaise ?? 0) > 0
+            ? `Request Waiter (${formatINR(netFullPayablePaise)} after Loyalty)`
+            : "Request Waiter to Settle Bill"
         : isIntentOpenForMethod
           ? "Check Payment Status"
           : method === "UPI"
             ? selectedPaidPaise > 0
-              ? `Pay Remaining ${formatINR(selectedTotalPaise)} via UPI`
-              : "Pay via UPI"
+              ? `Pay Remaining ${formatINR(netFullPayablePaise)} via UPI`
+              : (fullPayLoyaltySel.discountPaise ?? 0) > 0
+                ? `Pay ${formatINR(netFullPayablePaise)} via UPI`
+                : "Pay via UPI"
             : selectedPaidPaise > 0
-              ? `Pay Remaining ${formatINR(selectedTotalPaise)} via Card`
-              : "Pay via Card";
+              ? `Pay Remaining ${formatINR(netFullPayablePaise)} via Card`
+              : (fullPayLoyaltySel.discountPaise ?? 0) > 0
+                ? `Pay ${formatINR(netFullPayablePaise)} via Card`
+                : "Pay via Card";
 
   const CtaIcon =
     category === "WAITER_PAY"
@@ -1313,6 +1424,32 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
             <h2 className="font-[var(--urqr-font-display)] text-[16px] font-semibold leading-[24px] text-[var(--urqr-text)]">
               Choose Payment Method
             </h2>
+
+            {order?.loyaltyEnabled ? (
+              <CheckoutGuestLoyaltyCard
+                scope={
+                  hotelCode === CHAIR_ROUTE_SENTINEL || order.chairCode
+                    ? { chairCode: order.chairCode ?? tableCode, t: qrToken }
+                    : { hotelCode, tableCode, qrToken }
+                }
+                loyaltyEnabled={order.loyaltyEnabled}
+                detailsMode={order.loyaltyCustomerDetailsMode ?? "OPTIONAL_DETAILS"}
+                customerName={fullPayName}
+                customerPhone={fullPayPhone}
+                maxRedeemBillPaise={Math.max(0, selectedTotalPaise - 100)}
+                pointsRedeemEnabled={Boolean(order.loyaltyEnabled)}
+                onCustomerDetailsChange={(next) => {
+                  setFullPayGuestError(null);
+                  if (next.customerName !== undefined) setFullPayName(next.customerName);
+                  if (next.customerPhone !== undefined) setFullPayPhone(next.customerPhone);
+                }}
+                onRedeemSelectionChange={(sel) => {
+                  setFullPayGuestError(null);
+                  setFullPayLoyaltySel((prev) => ({ ...prev, ...sel }));
+                }}
+                externalError={fullPayGuestError}
+              />
+            ) : null}
 
             <PaymentMethodSelector
               selectedCategory={category}

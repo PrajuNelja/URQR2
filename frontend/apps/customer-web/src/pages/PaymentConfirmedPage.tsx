@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { BadgeCheck, Clock, ReceiptText, Star, UtensilsCrossed } from "lucide-react";
 import { ErrorRecoveryState, OrderTrackingSkeleton } from "../components/CustomerStates";
 import { PaymentCelebrationHero } from "../components/PaymentCelebrationHero";
+import { PostPaymentRewardsAndWhatsAppCard } from "../components/LoyaltyAndGuestPanel";
 import { StitchCheckoutShell } from "../components/StitchCheckoutShell";
 import {
   fetchPublicOrder,
@@ -557,6 +558,27 @@ export function PaymentConfirmedPage({
               </div>
             </div>
           </section>
+
+          {order ? (
+            <PostPaymentRewardsAndWhatsAppCard
+              scope={
+                hotelCode === CHAIR_ROUTE_SENTINEL || order.chairCode
+                  ? { chairCode: order.chairCode ?? tableCode, t: qrToken }
+                  : { hotelCode, tableCode, qrToken }
+              }
+              orderId={orderId}
+              trackingToken={trackingToken}
+              isPaid={isPaid}
+              loyaltyEnabled={order.loyaltyEnabled ?? true}
+              whatsappReceiptsEnabled={order.whatsappReceiptsEnabled ?? true}
+              detailsMode={order.loyaltyCustomerDetailsMode ?? "OPTIONAL_DETAILS"}
+              loyaltyClaimCode={order.loyaltyClaimCode}
+              loyaltyClaimValuePaise={order.loyaltyClaimValuePaise}
+              whatsappStatus={order.whatsappStatus}
+              whatsappMaskedPhone={order.whatsappMaskedPhone}
+              onRefreshOrder={() => void refetch()}
+            />
+          ) : null}
         </>
       )}
 
