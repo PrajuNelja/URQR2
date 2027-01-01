@@ -225,5 +225,7 @@ class DailySalesServiceTest {
         @Override public BigDecimal getCgst() { return cgst; }
         @Override public BigDecimal getSgst() { return sgst; }
         @Override public BigDecimal getVat() { return vat; }
+        @Override public BigDecimal getLoyaltyRedeemedAmount() { return BigDecimal.ZERO; }
+        @Override public long getLoyaltyRedeemedOrderCount() { return 0L; }
     }
 }
