@@ -163,6 +163,14 @@ async function fetchCatalog(
       sgstRate: toOptionalNumber(item.sgstRate),
       vatRate: toOptionalNumber(item.vatRate),
       discountPercent: toOptionalNumber(item.discountPercent),
+      ...(Array.isArray(item.allergens)
+        ? { allergens: item.allergens.filter((a): a is string => typeof a === "string") }
+        : {}),
+      ...(typeof item.spiceLevel === "string" ? { spiceLevel: item.spiceLevel } : {}),
+      ...(typeof item.spiceRequired === "boolean" ? { spiceRequired: item.spiceRequired } : {}),
+      ...(item.translations && typeof item.translations === "object"
+        ? { translations: item.translations as Dish["translations"] }
+        : {}),
       ...(item.promo && typeof item.promo === "object"
         ? { promo: item.promo as Dish["promo"] }
         : {}),

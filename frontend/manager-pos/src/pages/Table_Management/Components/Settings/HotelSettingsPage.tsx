@@ -176,6 +176,32 @@ function HotelSettingsForm({
     return next;
   });
   const [applyToAllItems, setApplyToAllItems] = useState(true);
+  const multilingualPlatformEnabled = initialData?.multilingualEnabled ?? true;
+  const [guestMultilingualEnabled, setGuestMultilingualEnabled] = useState(
+    initialData?.guestMultilingualEnabled ?? true,
+  );
+  const [enabledLocales, setEnabledLocales] = useState<string[]>(
+    initialData?.enabledLocales?.length
+      ? initialData.enabledLocales
+      : ["en", "hi", "kn", "ta"],
+  );
+  const [defaultLocale, setDefaultLocale] = useState<string>(
+    initialData?.defaultLocale ?? "en",
+  );
+  const [defaultSpiceLevel, setDefaultSpiceLevel] = useState<string>(
+    initialData?.defaultSpiceLevel ?? "MEDIUM",
+  );
+  const [crossContactDisclaimer, setCrossContactDisclaimer] = useState<string>(
+    initialData?.crossContactDisclaimer ??
+      "Prepared in a shared kitchen where nuts, dairy, gluten, soy, and sesame may be handled.",
+  );
+  const [allergyAlertEnabled, setAllergyAlertEnabled] = useState<boolean>(
+    initialData?.allergyAlertEnabled ?? true,
+  );
+  const platformLoyaltyEnabled = initialData?.loyaltyEnabled ?? true;
+  const platformWhatsappEnabled = initialData?.whatsappReceiptsEnabled ?? true;
+  const platformDetailsMode =
+    initialData?.loyaltyCustomerDetailsMode ?? "OPTIONAL_DETAILS";
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -227,6 +253,14 @@ function HotelSettingsForm({
         splitBillEnabled,
         etaStationDefaults: normalizedStations,
         applyToAllItems,
+        guestMultilingualEnabled,
+        enabledLocales: enabledLocales.includes("en")
+          ? enabledLocales
+          : ["en", ...enabledLocales],
+        defaultLocale,
+        defaultSpiceLevel,
+        crossContactDisclaimer: crossContactDisclaimer.trim(),
+        allergyAlertEnabled,
       });
     },
     onSuccess: (updated) => {
@@ -603,6 +637,163 @@ function HotelSettingsForm({
                   </div>
                 </div>
               ))}
+            </div>
+          </section>
+
+          {/* Feature 4: Multilingual Menu, Allergen & Spice Matrix */}
+          <section
+            data-testid="hotel-multilingual-settings"
+            className="p-[24px] rounded-[18px] border border-[#E4D8C3] bg-[#FFFDF8] shadow-xs flex flex-col gap-[16px]"
+          >
+            <div className="flex items-center justify-between gap-[12px] flex-wrap">
+              <div>
+                <h2 className="text-[16px] font-bold text-[#3B2A1E]">
+                  Guest Menu Languages, Allergens &amp; Spice
+                </h2>
+                <p className="text-[12px] text-[#7A6A5A] m-0 mt-[2px]">
+                  Configure active guest languages (English always stays available for receipts &amp; KDS), default spice level, and allergen safety notice.
+                </p>
+              </div>
+              <span
+                className={`px-[10px] py-[4px] rounded-full text-[11px] font-bold ${
+                  multilingualPlatformEnabled
+                    ? "bg-[#EEF7F0] text-[#2A7B46] border border-[#CBE3D1]"
+                    : "bg-[#F3EFE8] text-[#7A6A5A] border border-[#D9CDB8]"
+                }`}
+              >
+                {multilingualPlatformEnabled
+                  ? "Platform Enabled"
+                  : "Disabled by Platform Admin"}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-[20px]">
+              <label className="inline-flex items-center gap-[8px] text-[13px] font-semibold text-[#3B2A1E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={guestMultilingualEnabled}
+                  disabled={!multilingualPlatformEnabled}
+                  onChange={(e) => setGuestMultilingualEnabled(e.target.checked)}
+                  className="h-[16px] w-[16px] accent-[#5C3D26]"
+                />
+                <span>Enable Multilingual Guest Menu Switcher</span>
+              </label>
+              <label className="inline-flex items-center gap-[8px] text-[13px] font-semibold text-[#3B2A1E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allergyAlertEnabled}
+                  onChange={(e) => setAllergyAlertEnabled(e.target.checked)}
+                  className="h-[16px] w-[16px] accent-[#5C3D26]"
+                />
+                <span>Enable Guest Severe Allergy Alert Flag on KDS &amp; KOT</span>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-[12px]">
+              <span className="text-[12px] font-bold text-[#5C3D26]">
+                Active Locales:
+              </span>
+              {[
+                { code: "en", label: "English (en)" },
+                { code: "hi", label: "हिन्दी (hi)" },
+                { code: "kn", label: "ಕನ್ನಡ (kn)" },
+                { code: "ta", label: "தமிழ் (ta)" },
+              ].map((loc) => {
+                const checked = enabledLocales.includes(loc.code);
+                return (
+                  <label
+                    key={loc.code}
+                    className="inline-flex items-center gap-[6px] px-[10px] py-[5px] rounded-[10px] border border-[#E4D8C3] bg-white text-[12px] font-semibold text-[#3B2A1E] cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={loc.code === "en" || !multilingualPlatformEnabled}
+                      onChange={(e) => {
+                        const next = e.target.checked
+                          ? Array.from(new Set([...enabledLocales, loc.code]))
+                          : enabledLocales.filter((c) => c !== loc.code);
+                        setEnabledLocales(next.includes("en") ? next : ["en", ...next]);
+                      }}
+                      className="h-[14px] w-[14px] accent-[#5C3D26]"
+                    />
+                    <span>{loc.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-[14px]">
+              <label className="flex flex-col gap-[6px] text-[12px] font-semibold text-[#5C3D26]">
+                <span>Default Guest Menu Language</span>
+                <select
+                  value={defaultLocale}
+                  disabled={!multilingualPlatformEnabled}
+                  onChange={(e) => setDefaultLocale(e.target.value)}
+                  className="h-[40px] px-[12px] rounded-[10px] border border-[#E4D8C3] bg-white text-[13px] text-[#3B2A1E]"
+                >
+                  {enabledLocales.map((code) => (
+                    <option key={code} value={code}>
+                      {code.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-[6px] text-[12px] font-semibold text-[#5C3D26]">
+                <span>Default Kitchen Spice Level</span>
+                <select
+                  value={defaultSpiceLevel}
+                  onChange={(e) => setDefaultSpiceLevel(e.target.value)}
+                  className="h-[40px] px-[12px] rounded-[10px] border border-[#E4D8C3] bg-white text-[13px] text-[#3B2A1E]"
+                >
+                  <option value="MILD">Mild</option>
+                  <option value="MEDIUM">Medium</option>
+                  <option value="SPICY">Spicy</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="flex flex-col gap-[6px] text-[12px] font-semibold text-[#5C3D26]">
+              <span>Shared-Kitchen Cross-Contact Allergen Notice</span>
+              <input
+                type="text"
+                maxLength={300}
+                value={crossContactDisclaimer}
+                onChange={(e) => setCrossContactDisclaimer(e.target.value)}
+                className="h-[40px] px-[12px] rounded-[10px] border border-[#E4D8C3] bg-white text-[13px] text-[#3B2A1E]"
+              />
+            </label>
+          </section>
+
+          {/* Feature 5 Read-Only Platform Governance Status */}
+          <section
+            data-testid="hotel-platform-loyalty-policy"
+            className="p-[20px] rounded-[18px] border border-dashed border-[#D9CDB8] bg-[#FAF3E6]/70 flex flex-wrap items-center justify-between gap-[12px]"
+          >
+            <div>
+              <h3 className="text-[14px] font-bold text-[#3B2A1E] m-0">
+                Loyalty Wallet &amp; WhatsApp Receipts (Platform Admin Policy)
+              </h3>
+              <p className="text-[12px] text-[#7A6A5A] m-0 mt-[2px]">
+                Managed exclusively by Platform Admin to ensure consistent multi-branch compliance.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-[8px] text-[11.5px] font-bold">
+              <span className="px-[10px] py-[4px] rounded-full bg-white border border-[#E4D8C3] text-[#5C3D26]">
+                Loyalty: {platformLoyaltyEnabled ? "ON" : "OFF"}
+              </span>
+              <span className="px-[10px] py-[4px] rounded-full bg-white border border-[#E4D8C3] text-[#5C3D26]">
+                WhatsApp Receipts: {platformWhatsappEnabled ? "ON" : "OFF"}
+              </span>
+              <span className="px-[10px] py-[4px] rounded-full bg-white border border-[#E4D8C3] text-[#5C3D26]">
+                Guest Details Mode:{" "}
+                {platformDetailsMode === "REQUIRED_DETAILS"
+                  ? "Required (Name + Phone)"
+                  : platformDetailsMode === "NO_DETAILS_ANONYMOUS"
+                    ? "Anonymous (Zero Details)"
+                    : "Optional (With Skip)"}
+              </span>
             </div>
           </section>
 

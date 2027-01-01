@@ -114,6 +114,10 @@ export default function Billing() {
       ""
     );
   });
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [allergyAlert, setAllergyAlert] = useState(false);
+  const [allergyNote, setAllergyNote] = useState("");
 
   const [addonModalDish, setAddonModalDish] = useState<Dish | null>(null);
 
@@ -472,6 +476,12 @@ export default function Billing() {
             ...(appliedCouponCode.trim()
               ? { couponCode: appliedCouponCode.trim().toUpperCase() }
               : {}),
+            ...(guestName.trim() ? { customerName: guestName.trim() } : {}),
+            ...(guestPhone.trim() ? { customerPhone: guestPhone.trim() } : {}),
+            ...(allergyAlert ? { allergyAlert: true } : {}),
+            ...(allergyAlert && allergyNote.trim()
+              ? { allergyNote: allergyNote.trim() }
+              : {}),
             payments: [],
           },
           {
@@ -481,6 +491,10 @@ export default function Billing() {
         clearCart();
         const placedChair = selectedChairCode;
         setSelectedChairCode("");
+        setGuestName("");
+        setGuestPhone("");
+        setAllergyAlert(false);
+        setAllergyNote("");
         void queryClient.invalidateQueries({ queryKey: LIVE_CHAIRS_KEY });
         void queryClient.invalidateQueries({ queryKey: WAITER_LIVE_TABLES_KEY });
         notification.success(
@@ -510,13 +524,20 @@ export default function Billing() {
   };
 
   const handleConfirmBillingPayment = async (checkout: CheckoutRequest) => {
-    const orderContext =
-      orderType === "DINE_IN"
+    const orderContext = {
+      ...(orderType === "DINE_IN"
         ? {
             orderType: "DINE_IN" as const,
             ...(selectedChairCode ? { chairCode: selectedChairCode } : {}),
           }
-        : { orderType: "TAKEAWAY" as const };
+        : { orderType: "TAKEAWAY" as const }),
+      ...(guestName.trim() ? { customerName: guestName.trim() } : {}),
+      ...(guestPhone.trim() ? { customerPhone: guestPhone.trim() } : {}),
+      ...(allergyAlert ? { allergyAlert: true } : {}),
+      ...(allergyAlert && allergyNote.trim()
+        ? { allergyNote: allergyNote.trim() }
+        : {}),
+    };
 
     const completed = await handleCompletePayment(
       checkout,
@@ -528,6 +549,10 @@ export default function Billing() {
     if (completed === true) {
       setCheckoutConfirmed(true);
       setSelectedChairCode("");
+      setGuestName("");
+      setGuestPhone("");
+      setAllergyAlert(false);
+      setAllergyNote("");
       void queryClient.invalidateQueries({ queryKey: LIVE_CHAIRS_KEY });
       void queryClient.invalidateQueries({ queryKey: WAITER_LIVE_TABLES_KEY });
     } else if (completed === "buffered") {
@@ -949,89 +974,143 @@ export default function Billing() {
             }}
 
             orderContextSlot={
-              <div
-                data-testid="billing-order-context"
-                className="mx-5 mb-2 flex items-center justify-between gap-2"
-              >
+              <div className="mx-5 mb-2 flex flex-col gap-2">
                 <div
-                  role="group"
-                  aria-label="Order type"
-                  className="inline-flex shrink-0 items-center rounded-full bg-[#EFECE4] p-1 dark:bg-[#2A211A]"
+                  data-testid="billing-order-context"
+                  className="flex items-center justify-between gap-2"
                 >
-                  <button
-                    type="button"
-                    data-testid="order-type-dine-in"
-                    aria-pressed={orderType === "DINE_IN"}
-                    disabled={billingLocked}
-                    onClick={() => setOrderType("DINE_IN")}
-                    className={`h-[30px] rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                      orderType === "DINE_IN"
-                        ? "bg-primary text-on-primary shadow-sm"
-                        : "text-text-secondary hover:text-text"
-                    }`}
+                  <div
+                    role="group"
+                    aria-label="Order type"
+                    className="inline-flex shrink-0 items-center rounded-full bg-[#EFECE4] p-1 dark:bg-[#2A211A]"
                   >
-                    Dine-In
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="order-type-takeaway"
-                    aria-pressed={orderType === "TAKEAWAY"}
-                    disabled={billingLocked}
-                    onClick={() => {
-                      setOrderType("TAKEAWAY");
-                      setSelectedChairCode("");
-                    }}
-                    className={`h-[30px] rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                      orderType === "TAKEAWAY"
-                        ? "bg-primary text-on-primary shadow-sm"
-                        : "text-text-secondary hover:text-text"
-                    }`}
-                  >
-                    Takeaway
-                  </button>
+                    <button
+                      type="button"
+                      data-testid="order-type-dine-in"
+                      aria-pressed={orderType === "DINE_IN"}
+                      disabled={billingLocked}
+                      onClick={() => setOrderType("DINE_IN")}
+                      className={`h-[30px] rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                        orderType === "DINE_IN"
+                          ? "bg-primary text-on-primary shadow-sm"
+                          : "text-text-secondary hover:text-text"
+                      }`}
+                    >
+                      Dine-In
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="order-type-takeaway"
+                      aria-pressed={orderType === "TAKEAWAY"}
+                      disabled={billingLocked}
+                      onClick={() => {
+                        setOrderType("TAKEAWAY");
+                        setSelectedChairCode("");
+                      }}
+                      className={`h-[30px] rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                        orderType === "TAKEAWAY"
+                          ? "bg-primary text-on-primary shadow-sm"
+                          : "text-text-secondary hover:text-text"
+                      }`}
+                    >
+                      Takeaway
+                    </button>
+                  </div>
+
+                  {orderType === "DINE_IN" && (
+                    <div className="min-w-0 shrink">
+                      <label
+                        htmlFor="billing-chair-select"
+                        className="sr-only"
+                      >
+                        Chair (Required for Dine-In)
+                      </label>
+                      <select
+                        id="billing-chair-select"
+                        data-testid="billing-chair-select"
+                        aria-label="Select Chair"
+                        disabled={billingLocked || dineInSubmitting}
+                        value={selectedChairCode}
+                        onChange={(event) => setSelectedChairCode(event.target.value)}
+                        className="h-[34px] max-w-[140px] rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-text focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <option value="">
+                          {chairsQuery.isLoading
+                            ? "Loading..."
+                            : "Chair No"}
+                        </option>
+                        {activeChairs.map((chair) => {
+                          const isOccupied = Boolean(
+                            chair.floorState && chair.floorState !== "FREE",
+                          );
+                          return (
+                            <option
+                              key={chair.chairId}
+                              value={chair.chairCode}
+                              disabled={isOccupied}
+                            >
+                              {isOccupied
+                                ? `${chair.chairCode} · ${chair.floorState} (Occupied)`
+                                : chair.chairCode}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
-                {orderType === "DINE_IN" && (
-                  <div className="min-w-0 shrink">
-                    <label
-                      htmlFor="billing-chair-select"
-                      className="sr-only"
-                    >
-                      Chair (Required for Dine-In)
-                    </label>
-                    <select
-                      id="billing-chair-select"
-                      data-testid="billing-chair-select"
-                      aria-label="Select Chair"
-                      disabled={billingLocked || dineInSubmitting}
-                      value={selectedChairCode}
-                      onChange={(event) => setSelectedChairCode(event.target.value)}
-                      className="h-[34px] max-w-[140px] rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-text focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <option value="">
-                        {chairsQuery.isLoading
-                          ? "Loading..."
-                          : "Chair No"}
-                      </option>
-                      {activeChairs.map((chair) => {
-                        const isOccupied = Boolean(
-                          chair.floorState && chair.floorState !== "FREE",
-                        );
-                        return (
-                          <option
-                            key={chair.chairId}
-                            value={chair.chairCode}
-                            disabled={isOccupied}
-                          >
-                            {isOccupied
-                              ? `${chair.chairCode} · ${chair.floorState} (Occupied)`
-                              : chair.chairCode}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-                )}
+                {/* Feature 4 & 5 POS Guest Details + Allergy Flag */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    data-testid="pos-guest-name-input"
+                    aria-label="Guest Name (Optional)"
+                    disabled={billingLocked}
+                    maxLength={100}
+                    value={guestName}
+                    onChange={(e) => setGuestName(e.target.value)}
+                    placeholder="Guest Name (Opt.)"
+                    className="h-[30px] min-w-0 rounded-lg border border-border bg-surface px-2 text-[11.5px] text-text outline-none focus:border-primary"
+                  />
+                  <input
+                    type="tel"
+                    data-testid="pos-guest-phone-input"
+                    aria-label="Guest Mobile (Optional)"
+                    disabled={billingLocked}
+                    maxLength={24}
+                    value={guestPhone}
+                    onChange={(e) => setGuestPhone(e.target.value)}
+                    placeholder="+91 Mobile (WA/Pts)"
+                    className="h-[30px] min-w-0 rounded-lg border border-border bg-surface px-2 text-[11.5px] text-text outline-none focus:border-primary"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#92400E] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      data-testid="pos-allergy-alert-checkbox"
+                      disabled={billingLocked}
+                      checked={allergyAlert}
+                      onChange={(e) => setAllergyAlert(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[#B91C1C]"
+                    />
+                    <span>Allergy Alert</span>
+                  </label>
+                  {allergyAlert && (
+                    <input
+                      type="text"
+                      data-testid="pos-allergy-note-input"
+                      aria-label="Allergy note"
+                      disabled={billingLocked}
+                      maxLength={250}
+                      value={allergyNote}
+                      onChange={(e) => setAllergyNote(e.target.value)}
+                      placeholder="Specify allergen..."
+                      className="h-[28px] min-w-0 flex-1 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-2 text-[11px] text-[#7F1D1D] outline-none"
+                    />
+                  )}
+                </div>
               </div>
             }
           />
