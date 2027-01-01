@@ -1,8 +1,50 @@
-import { CheckCircle2, ChefHat, Clock, ReceiptText, Utensils } from "lucide-react";
+import {
+  CheckCircle2,
+  ChefHat,
+  Clock,
+  Layers,
+  MessageSquareText,
+  ReceiptText,
+  Utensils,
+} from "lucide-react";
 import { type PublicOrderStatus } from "@urqr/types";
 import type { PublicOrderItemExtended } from "../../lib/customerApi";
 import { formatINR, getOrderLineBasePaise } from "../../lib/money";
 import { StitchDishThumb } from "./StitchDishThumb";
+
+function formatCleanSpiceLabel(
+  spiceLevel?: string | null,
+  spiceLabels?: Record<string, string>,
+) {
+  if (!spiceLevel || spiceLevel === "NONE") return null;
+  if (spiceLabels?.[spiceLevel]) return spiceLabels[spiceLevel];
+  const upper = spiceLevel.trim().toUpperCase();
+  if (upper === "MILD") return "Mild";
+  if (upper === "MEDIUM") return "Medium";
+  if (upper === "SPICY") return "Spicy";
+  return spiceLevel;
+}
+
+function splitCleanAddonsAndCombo(addons?: string[] | null) {
+  const comboItems: string[] = [];
+  const extraAddons: string[] = [];
+  for (const raw of addons ?? []) {
+    const clean = raw
+      .replace(/\s*\[[A-Z0-9_]+\]\s*$/i, "")
+      .trim();
+    if (!clean) continue;
+    const withoutPlus = clean.replace(/^\+\s*/, "").trim();
+    if (/^(?:\d+×\s*)?Combo:\s*/i.test(withoutPlus)) {
+      const label = withoutPlus
+        .replace(/^(\d+×\s*)?Combo:\s*/i, "$1")
+        .trim();
+      if (label) comboItems.push(label);
+    } else if (withoutPlus) {
+      extraAddons.push(`+ ${withoutPlus}`);
+    }
+  }
+  return { comboItems, extraAddons };
+}
 
 export interface StitchOrderItemCardProps {
   item: PublicOrderItemExtended;
@@ -10,6 +52,8 @@ export interface StitchOrderItemCardProps {
   orderNumberTag?: string;
   liveEtaEnabled?: boolean;
   elapsedSinceSyncMinutes?: number;
+  spiceLabels?: Record<string, string>;
+  statusLabels?: Record<string, string>;
 }
 
 const ITEM_STAGES: Array<{ key: string; label: string; Icon: typeof ReceiptText }> = [
@@ -44,8 +88,14 @@ export function StitchOrderItemCard({
   orderNumberTag,
   liveEtaEnabled = true,
   elapsedSinceSyncMinutes = 0,
+  spiceLabels,
+  statusLabels,
 }: StitchOrderItemCardProps) {
   const meta = resolveItemStageMeta(kitchenStatus);
+  const localizedPill = statusLabels?.[kitchenStatus] || meta.pill;
+  const displaySpiceLabel = formatCleanSpiceLabel(item.spiceLevel, spiceLabels);
+  const { comboItems, extraAddons } = splitCleanAddonsAndCombo(item.addons);
+  const trimmedNotes = item.notes?.trim() ?? "";
   const effectiveEtaPill = (() => {
     if (!liveEtaEnabled) return null;
     if (
@@ -76,34 +126,34 @@ export function StitchOrderItemCard({
     >
       {/* Dish photo + Title + Qty pill + Price */}
       <div className="flex items-start justify-between gap-2.5">
-        <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-[8px] border border-[var(--urqr-border)]">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <div className="h-14 w-14 shrink-0 overflow-hidden rounded-[10px] border border-[#E4D8C3] bg-[#FAF6EE]">
             <StitchDishThumb
               name={item.name}
-              size="sm"
+              size="md"
               imageUrl={item.imageUrl}
               className="h-full w-full"
             />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="truncate font-[var(--urqr-font-display)] text-[14px] font-bold leading-tight text-[var(--urqr-text)]">
+            <h3 className="line-clamp-2 font-[var(--urqr-font-display)] text-[14px] font-bold leading-tight text-[var(--urqr-text)]">
               {item.name}
             </h3>
-            {item.addons && item.addons.length > 0 ? (
-              <p className="mt-0.5 break-words text-[11px] font-medium text-[var(--urqr-text-muted)]">
-                {item.addons.join(", ")}
+            {item.englishName && item.englishName !== item.name ? (
+              <p className="mt-0.5 truncate text-[10.5px] font-medium text-[var(--urqr-text-muted)]">
+                {item.englishName}
               </p>
             ) : null}
-            {item.notes?.trim() ? (
-              <p className="mt-0.5 break-words text-[11px] italic text-[var(--urqr-text-muted)]">
-                Note: {item.notes.trim()}
-              </p>
+            {displaySpiceLabel ? (
+              <span className="mt-1 inline-flex items-center rounded-full border border-[#F3D9A4] bg-[#FEF6E7] px-2 py-0.5 text-[10px] font-bold text-[#92400E]">
+                {displaySpiceLabel}
+              </span>
             ) : null}
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <span className="inline-flex h-5 min-w-[24px] items-center justify-center rounded-md bg-[var(--urqr-surface-alt)] border border-[var(--urqr-border)] px-1.5 font-mono text-[11px] font-bold tabular-nums text-[var(--urqr-text)]">
+          <span className="inline-flex h-5 min-w-[24px] items-center justify-center rounded-md border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] px-1.5 font-mono text-[11px] font-bold tabular-nums text-[var(--urqr-text)]">
             {item.quantity}×
           </span>
           <span className="font-[var(--urqr-font-mono)] text-[13px] font-extrabold tabular-nums text-[#2B1F17]">
@@ -111,6 +161,54 @@ export function StitchOrderItemCard({
           </span>
         </div>
       </div>
+
+      {/* Organized Full-Width Combo Items, Add-ons & Cooking Note */}
+      {comboItems.length > 0 || extraAddons.length > 0 || trimmedNotes ? (
+        <div className="flex flex-col gap-1.5 border-t border-dashed border-[#EFE5D4] pt-2">
+          {comboItems.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#87451F]">
+                <Layers className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                <span>Combo:</span>
+              </span>
+              {comboItems.map((comp, idx) => (
+                <span
+                  key={`${comp}-${idx}`}
+                  className="inline-flex items-center rounded-full border border-[#E4D8C3] bg-[#FAF3E6] px-2 py-0.5 text-[10.5px] font-semibold leading-tight text-[#3B2A1E]"
+                >
+                  {comp}
+                </span>
+              ))}
+            </div>
+          ) : null}
+
+          {extraAddons.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#7A6A5A]">
+                Add-ons:
+              </span>
+              {extraAddons.map((addon, idx) => (
+                <span
+                  key={`${addon}-${idx}`}
+                  className="inline-flex items-center rounded-full border border-[#E7D4BA] bg-[#FDF5E8] px-2 py-0.5 text-[10.5px] font-semibold leading-tight text-[#87451F]"
+                >
+                  {addon}
+                </span>
+              ))}
+            </div>
+          ) : null}
+
+          {trimmedNotes ? (
+            <div className="flex items-start gap-1.5 rounded-[8px] border border-[#E7DAC7] bg-[#FAF6EE] px-2.5 py-1.5 text-[11px] leading-snug text-[#5C493A]">
+              <MessageSquareText className="mt-0.5 h-3 w-3 shrink-0 text-[#8B5E3C]" aria-hidden="true" />
+              <span className="min-w-0 break-words">
+                <span className="font-semibold text-[#3B2A1E]">Note:</span>{" "}
+                <span className="italic">{trimmedNotes}</span>
+              </span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Station tag + Per-item Live Status Pill + Active ETA Pill */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -141,7 +239,7 @@ export function StitchOrderItemCard({
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#2E7D32]" />
               </span>
             ) : null}
-            <span>{meta.pill}</span>
+            <span>{localizedPill}</span>
           </span>
 
           {effectiveEtaPill ? (

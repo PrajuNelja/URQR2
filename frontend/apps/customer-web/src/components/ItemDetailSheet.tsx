@@ -17,6 +17,10 @@ export interface ItemDetailSheetProps {
   initialAddonCounts?: Record<string, number>;
   initialComboSelections?: Record<string, string>;
   initialNotes?: string;
+  initialSpiceLevel?: string;
+  allergenLabels?: Record<string, string>;
+  spiceLabels?: Record<string, string>;
+  crossContactDisclaimer?: string | null;
   submitLabel?: string;
   onClose: () => void;
   onAddToCart: (
@@ -24,6 +28,7 @@ export interface ItemDetailSheetProps {
     options: {
       quantity: number;
       notes?: string;
+      spiceLevel?: string;
       addons?: string[];
       addonPricePaise?: number;
       comboSelections?: Record<string, string>;
@@ -36,6 +41,7 @@ export interface ItemDetailSheetProps {
     entries: Array<{
       quantity: number;
       notes?: string;
+      spiceLevel?: string;
       addons?: string[];
       addonPricePaise?: number;
       comboSelections?: Record<string, string>;
@@ -51,6 +57,10 @@ function ItemDetailForm({
   initialAddonCounts,
   initialComboSelections,
   initialNotes = "",
+  initialSpiceLevel,
+  allergenLabels,
+  spiceLabels,
+  crossContactDisclaimer,
   submitLabel = "Add",
   titleId,
   onCloseClick,
@@ -62,6 +72,10 @@ function ItemDetailForm({
   initialAddonCounts?: Record<string, number>;
   initialComboSelections?: Record<string, string>;
   initialNotes?: string;
+  initialSpiceLevel?: string;
+  allergenLabels?: Record<string, string>;
+  spiceLabels?: Record<string, string>;
+  crossContactDisclaimer?: string | null;
   submitLabel?: string;
   titleId: string;
   onCloseClick: () => void;
@@ -75,6 +89,11 @@ function ItemDetailForm({
   );
   const [quantity, setQuantity] = useState(safeInitialQty);
   const [notes, setNotes] = useState(initialNotes);
+  const [spiceLevel, setSpiceLevel] = useState<string>(
+    initialSpiceLevel ||
+      (item.spiceRequired ? "" : item.spiceLevel && item.spiceLevel !== "NONE" ? item.spiceLevel : "MEDIUM"),
+  );
+  const [spiceError, setSpiceError] = useState<string | null>(null);
   const [comboSelections, setComboSelections] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     for (const group of item.promo?.comboChoiceGroups ?? []) {
@@ -218,6 +237,12 @@ function ItemDetailForm({
     event.preventDefault();
     if (!isOrderable) return;
     const cleanNote = notes.trim() || undefined;
+    if (item.spiceRequired && !spiceLevel) {
+      setSpiceError("Please select your preferred spice level.");
+      return;
+    }
+    setSpiceError(null);
+    const chosenSpice = spiceLevel || undefined;
     const activeAddons = availableAddons
       .map((entry) => ({
         label: entry.label,
@@ -241,6 +266,7 @@ function ItemDetailForm({
     const entries: Array<{
       quantity: number;
       notes?: string;
+      spiceLevel?: string;
       addons?: string[];
       addonPricePaise?: number;
       comboSelections?: Record<string, string>;
@@ -252,6 +278,7 @@ function ItemDetailForm({
       entries.push({
         quantity,
         notes: cleanNote,
+        ...(chosenSpice ? { spiceLevel: chosenSpice } : {}),
         addons: undefined,
         addonPricePaise: 0,
         ...comboPayload,
@@ -281,6 +308,7 @@ function ItemDetailForm({
         entries.push({
           quantity: group.quantity,
           notes: cleanNote,
+          ...(chosenSpice ? { spiceLevel: chosenSpice } : {}),
           addons: group.labels.length > 0 ? group.labels : undefined,
           addonPricePaise: group.addonPricePaise,
           ...comboPayload,
@@ -301,15 +329,15 @@ function ItemDetailForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="relative flex flex-col overflow-hidden rounded-t-[26px] bg-[#FAF6EE] shadow-[0_18px_50px_rgba(55,35,19,0.28)]"
+      className="relative flex max-h-[88dvh] flex-col overflow-hidden rounded-t-[26px] bg-[#FAF6EE] shadow-[0_18px_50px_rgba(55,35,19,0.28)]"
     >
-      <div className="flex justify-center pt-2 pb-1">
+      <div className="flex shrink-0 justify-center pt-2 pb-1">
         <div className="h-1.5 w-12 rounded-full bg-[#D9C5AB]" />
       </div>
 
       {/* Hero Photo Banner matching Mockup Screen 2 */}
-      <div className="px-4 pb-2.5">
-        <div className="relative h-36 sm:h-40 w-full overflow-hidden rounded-[16px] border border-[#E4D8C3] bg-[#EFE6D6]">
+      <div className="shrink-0 px-4 pb-2.5">
+        <div className="relative h-32 sm:h-40 w-full overflow-hidden rounded-[16px] border border-[#E4D8C3] bg-[#EFE6D6]">
           <StitchDishThumb
             name={item.name}
             imageUrl={item.imageUrl}
@@ -415,7 +443,7 @@ function ItemDetailForm({
         ) : null}
       </div>
 
-      <div className="flex max-h-[46dvh] flex-col gap-3.5 overflow-y-auto px-4 py-2 pb-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-2 pb-4 [&>*]:shrink-0">
         {promo?.isCombo && promo.comboComponents.length > 0 ? (
           <div className="flex flex-col gap-2 rounded-[14px] border border-[#E4D8C3] bg-[#FFFDF9] p-3">
             <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#5C3D26]">
@@ -563,6 +591,57 @@ function ItemDetailForm({
           </div>
         </fieldset>
 
+          {item.spiceRequired || (item.spiceLevel && item.spiceLevel !== "NONE") ? (
+            <fieldset className="flex flex-col gap-1.5 border-0 p-0">
+              <legend className="mb-1 text-[12px] font-bold uppercase tracking-[0.03em] text-[#3B2A1E]">
+                Spice Level {item.spiceRequired ? "(Required)" : ""}
+              </legend>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(["MILD", "MEDIUM", "SPICY"] as const).map((lvl) => {
+                  const active = spiceLevel === lvl;
+                  return (
+                    <button
+                      key={lvl}
+                      type="button"
+                      data-testid={`sheet-spice-${lvl}`}
+                      onClick={() => {
+                        setSpiceLevel(lvl);
+                        setSpiceError(null);
+                      }}
+                      className={`min-h-[38px] rounded-[10px] border px-2 text-xs font-bold transition cursor-pointer ${
+                        active
+                          ? "border-[#8B5E3C] bg-[#5C3D26] text-white"
+                          : "border-[#E4D8C3] bg-[#FFFDF9] text-[#5C3D26]"
+                      }`}
+                    >
+                      {spiceLabels?.[lvl] ?? lvl}
+                    </button>
+                  );
+                })}
+              </div>
+              {spiceError ? (
+                <p className="text-[11px] font-semibold text-[#B91C1C] m-0">{spiceError}</p>
+              ) : null}
+            </fieldset>
+          ) : null}
+
+          {(item.allergens && item.allergens.length > 0) || crossContactDisclaimer ? (
+            <div
+              data-testid="sheet-allergen-disclaimer"
+              className="rounded-[12px] border border-[#F3D9A4] bg-[#FEF6E7] p-2.5 text-[11.5px] text-[#78350F] space-y-1"
+            >
+              {item.allergens && item.allergens.length > 0 ? (
+                <p className="font-bold m-0">
+                  Allergens:{" "}
+                  {item.allergens.map((a) => allergenLabels?.[a] ?? a).join(", ")}
+                </p>
+              ) : null}
+              {crossContactDisclaimer ? (
+                <p className="m-0 leading-snug">{crossContactDisclaimer}</p>
+              ) : null}
+            </div>
+          ) : null}
+
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor={notesId}
@@ -583,7 +662,7 @@ function ItemDetailForm({
         </div>
       </div>
 
-      <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-[#E4D8C3] bg-[#FFFDF9]/95 px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
+      <div className="sticky bottom-0 flex shrink-0 items-center justify-between gap-3 border-t border-[#E4D8C3] bg-[#FFFDF9]/95 px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
         <div
           role="group"
           aria-label="Select item quantity"
@@ -646,6 +725,10 @@ export function ItemDetailSheet({
   initialAddonCounts,
   initialComboSelections,
   initialNotes = "",
+  initialSpiceLevel,
+  allergenLabels,
+  spiceLabels,
+  crossContactDisclaimer,
   submitLabel = "Add",
   onClose,
   onAddToCart,
@@ -737,6 +820,10 @@ export function ItemDetailSheet({
           initialAddonCounts={initialAddonCounts}
           initialComboSelections={initialComboSelections}
           initialNotes={initialNotes}
+          initialSpiceLevel={initialSpiceLevel}
+          allergenLabels={allergenLabels}
+          spiceLabels={spiceLabels}
+          crossContactDisclaimer={crossContactDisclaimer}
           submitLabel={submitLabel}
           titleId={titleId}
           onCloseClick={handleCloseClick}
