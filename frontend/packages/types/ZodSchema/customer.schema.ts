@@ -20,6 +20,8 @@ export type PublicMenuCategory = z.infer<typeof PublicMenuCategorySchema>;
 export const PublicMenuItemAddonSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
+  englishName: z.string().nullable().optional(),
+  allergens: z.array(z.string()).optional(),
   priceDeltaPaise: z.number().int().nonnegative(),
   available: z.boolean().optional().default(true),
   sortOrder: z.number().int().nonnegative().optional().default(0),
@@ -31,6 +33,8 @@ export type PublicMenuAddon = PublicMenuItemAddon;
 export const PublicComboComponentPreviewSchema = z.object({
   menuItemId: z.string().min(1),
   name: z.string().min(1),
+  englishName: z.string().nullable().optional(),
+  allergens: z.array(z.string()).optional(),
   kitchenStation: z.string().nullable().optional(),
   prepTimeMinutes: z.number().int().positive().nullable().optional(),
   available: z.boolean().default(true),
@@ -40,6 +44,8 @@ export type PublicComboComponentPreview = z.infer<typeof PublicComboComponentPre
 export const PublicComboChoiceOptionSchema = z.object({
   menuItemId: z.string().min(1),
   label: z.string().min(1),
+  englishName: z.string().nullable().optional(),
+  allergens: z.array(z.string()).optional(),
   priceDeltaPaise: z.number().int().nonnegative().default(0),
   available: z.boolean().default(true),
   kitchenStation: z.string().nullable().optional(),
@@ -97,6 +103,10 @@ export const PublicMenuItemSchema = z.object({
   veg: z.boolean(),
   dietaryType: z.string().nullable().optional(),
   description: z.string().nullable().optional(),
+  englishName: z.string().nullable().optional(),
+  allergens: z.array(z.string()).optional(),
+  spiceLevel: z.string().nullable().optional(),
+  spiceRequired: z.boolean().optional(),
   imageUrl: z.string().nullable().optional(),
   addons: z.array(PublicMenuItemAddonSchema).optional(),
   kitchenStation: z.string().nullable().optional(),
@@ -120,6 +130,24 @@ export const PublicMenuResponseSchema = z.object({
   serverTime: z.string().nullable().optional(),
   combosHappyHourEnabled: z.boolean().nullable().optional(),
   coupons: z.array(PublicCouponSummarySchema).optional(),
+  multilingualEnabled: z.boolean().optional(),
+  activeLocale: z.string().optional(),
+  enabledLocales: z.array(z.string()).optional(),
+  defaultLocale: z.string().optional(),
+  defaultSpiceLevel: z.string().optional(),
+  crossContactDisclaimer: z.string().nullable().optional(),
+  allergyAlertEnabled: z.boolean().optional(),
+  statusLabels: z.record(z.string(), z.string()).optional(),
+  allergenLabels: z.record(z.string(), z.string()).optional(),
+  spiceLabels: z.record(z.string(), z.string()).optional(),
+  dietaryLabels: z.record(z.string(), z.string()).optional(),
+  loyaltyEnabled: z.boolean().optional(),
+  whatsappReceiptsEnabled: z.boolean().optional(),
+  loyaltyCustomerDetailsMode: z.string().nullable().optional(),
+  loyaltyPointsPer100Inr: z.number().int().nonnegative().optional(),
+  loyaltyRedeemValuePaisePerPoint: z.number().int().nonnegative().optional(),
+  loyaltyMinRedeemPoints: z.number().int().nonnegative().optional(),
+  loyaltyMaxRedeemPercent: z.number().int().nonnegative().optional(),
 });
 export type PublicMenuResponse = z.infer<typeof PublicMenuResponseSchema>;
 
@@ -131,6 +159,7 @@ export const PublicOrderItemRequestSchema = z
     addons: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
     comboSelections: z.record(z.string(), z.string()).optional(),
     expectedUnitPricePaise: z.number().int().nonnegative().optional(),
+    spiceLevel: z.string().trim().max(16).optional(),
   })
   .strict();
 export type PublicOrderItemRequest = z.infer<typeof PublicOrderItemRequestSchema>;
@@ -147,6 +176,12 @@ export const CreatePublicOrderRequestSchema = z
       .regex(/^[0-9+().\-\s]{5,32}$/, "Enter a valid phone number")
       .optional(),
     couponCode: z.string().trim().max(24).optional(),
+    guestLocale: z.string().trim().max(12).optional(),
+    allergyAlert: z.boolean().optional(),
+    allergyNote: z.string().trim().max(300).optional(),
+    loyaltyWalletId: z.string().trim().max(64).optional(),
+    otpChallengeId: z.string().trim().max(64).optional(),
+    anonymousToken: z.string().trim().max(128).optional(),
   })
   .strict();
 export type CreatePublicOrderRequest = z.infer<
@@ -186,6 +221,8 @@ export const PublicOrderTrackedItemSchema = z.object({
   addons: z.array(z.string()).nullable().optional(),
   kitchenStation: z.string().nullable().optional(),
   stationLabel: z.string().nullable().optional(),
+  spiceLevel: z.string().nullable().optional(),
+  englishName: z.string().nullable().optional(),
   basePrepMinutes: z.number().int().positive().nullable().optional(),
   etaStatus: z.string().nullable().optional(),
   etaMinMinutes: z.number().int().nonnegative().nullable().optional(),
@@ -234,6 +271,18 @@ export const PublicOrderTrackingResponseSchema = z.object({
   etaLabel: z.string().nullable().optional(),
   etaOverdue: z.boolean().nullable().optional(),
   stationProgress: z.array(PublicStationProgressSchema).nullable().optional(),
+  guestLocale: z.string().nullable().optional(),
+  allergyAlert: z.boolean().optional(),
+  allergyNote: z.string().nullable().optional(),
+  statusLabels: z.record(z.string(), z.string()).optional(),
+  loyaltyClaimCode: z.string().nullable().optional(),
+  loyaltyClaimValuePaise: z.number().int().nonnegative().nullable().optional(),
+  loyaltyAppliedPaise: z.number().int().nonnegative().nullable().optional(),
+  whatsappStatus: z.string().nullable().optional(),
+  whatsappMaskedPhone: z.string().nullable().optional(),
+  loyaltyEnabled: z.boolean().optional(),
+  whatsappReceiptsEnabled: z.boolean().optional(),
+  loyaltyCustomerDetailsMode: z.string().nullable().optional(),
 });
 export type PublicOrderTrackingResponse = z.infer<
   typeof PublicOrderTrackingResponseSchema

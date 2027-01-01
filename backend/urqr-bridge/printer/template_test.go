@@ -193,3 +193,33 @@ func TestGenerateReceipt58mm_Fallback(t *testing.T) {
 		t.Errorf("58mm receipt must end with GSFullCut bytes")
 	}
 }
+
+func TestFeature4And5_AllergyNoteSanitizeAndLoyaltyBarcode(t *testing.T) {
+	data := sampleReceiptData()
+	data.Order.AllergyAlert = true
+	data.Order.AllergyNote = "SEVERE PEANUT ALLERGY"
+	data.Order.LoyaltyEarnCode = "URQR-50-7X4K"
+	data.Order.LoyaltyRewardText = "Valid Rs 50 off next bill"
+	data.Items[0].SpiceLevel = "SPICY"
+	data.Items[0].CustomerNote = "बिना लहसुन के बनायें" // Non-ASCII regional script -> [SEE KDS NOTE]
+
+	payload := GenerateReceipt80mm(data)
+	if !bytes.Contains(payload, []byte("*** ALLERGY ALERT ***")) {
+		t.Errorf("80mm receipt missing allergy banner")
+	}
+	if !bytes.Contains(payload, []byte("SEVERE PEANUT ALLERGY")) {
+		t.Errorf("80mm receipt missing allergy note")
+	}
+	if !bytes.Contains(payload, []byte("[SEE KDS NOTE]")) {
+		t.Errorf("Non-ASCII item note should sanitize to [SEE KDS NOTE] on thermal printer")
+	}
+	if !bytes.Contains(payload, []byte("Spice: SPICY")) {
+		t.Errorf("80mm receipt missing spice level badge")
+	}
+	if !bytes.Contains(payload, []byte("URQR-50-7X4K")) {
+		t.Errorf("80mm receipt missing 1-time loyalty reward code")
+	}
+	if !bytes.Contains(payload, GSBarcodeCode128("URQR-50-7X4K")) {
+		t.Errorf("80mm receipt missing Code128 loyalty barcode")
+	}
+}
