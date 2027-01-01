@@ -13,11 +13,13 @@ import (
 
 // ReceiptItem represents a line item on the printed bill.
 type ReceiptItem struct {
-	Name       string  `json:"name"`
-	Quantity   int     `json:"quantity"`
-	UnitPrice  float64 `json:"unitPrice"`
-	TotalPrice float64 `json:"totalPrice"`
-	TaxRate    float64 `json:"taxRate,omitempty"`
+	Name         string  `json:"name"`
+	Quantity     int     `json:"quantity"`
+	UnitPrice    float64 `json:"unitPrice"`
+	TotalPrice   float64 `json:"totalPrice"`
+	TaxRate      float64 `json:"taxRate,omitempty"`
+	SpiceLevel   string  `json:"spiceLevel,omitempty"`
+	CustomerNote string  `json:"customerNote,omitempty"`
 }
 
 // ReceiptTaxes represents the itemized GST tax breakdown.
@@ -50,14 +52,38 @@ type ReceiptStore struct {
 
 // ReceiptOrder holds metadata for a specific order.
 type ReceiptOrder struct {
-	OrderID       string `json:"orderId"`
-	BillNumber    string `json:"billNumber,omitempty"`
-	TableNumber   string `json:"tableNumber,omitempty"`
-	ServerName    string `json:"serverName,omitempty"`
-	PaymentMode   string `json:"paymentMode,omitempty"`
-	TransactionID string `json:"transactionId,omitempty"`
-	Timestamp     string `json:"timestamp,omitempty"`
-	Notes         string `json:"notes,omitempty"`
+	OrderID           string `json:"orderId"`
+	BillNumber        string `json:"billNumber,omitempty"`
+	TableNumber       string `json:"tableNumber,omitempty"`
+	ServerName        string `json:"serverName,omitempty"`
+	PaymentMode       string `json:"paymentMode,omitempty"`
+	TransactionID     string `json:"transactionId,omitempty"`
+	Timestamp         string `json:"timestamp,omitempty"`
+	Notes             string `json:"notes,omitempty"`
+	AllergyAlert      bool   `json:"allergyAlert,omitempty"`
+	AllergyNote       string `json:"allergyNote,omitempty"`
+	LoyaltyEarnCode   string `json:"loyaltyEarnCode,omitempty"`
+	LoyaltyRewardText string `json:"loyaltyRewardText,omitempty"`
+}
+
+func isThermalASCII(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r > 0x7E {
+			return false
+		}
+	}
+	return true
+}
+
+func sanitizeThermalNote(note string) string {
+	trimmed := strings.TrimSpace(note)
+	if trimmed == "" {
+		return ""
+	}
+	if !isThermalASCII(trimmed) {
+		return "[SEE KDS NOTE]"
+	}
+	return trimmed
 }
 
 // ReceiptData encapsulates all information needed to format and print a receipt.
@@ -241,6 +267,18 @@ func GenerateReceipt80mm(data ReceiptData) []byte {
 	b.Println(meta1).Println(meta2)
 	b.Println(SeparatorLine(roll))
 
+	if data.Order.AllergyAlert || strings.TrimSpace(data.Order.AllergyNote) != "" {
+		b.Justify(JustifyCenter).Bold(true).FontSize(FontDoubleHeight).
+			Println("*** ALLERGY ALERT ***").
+			FontSize(FontNormal)
+		if allergyText := sanitizeThermalNote(data.Order.AllergyNote); allergyText != "" {
+			for _, wl := range WrapText("ALLERGY: "+allergyText, roll) {
+				b.Println(wl)
+			}
+		}
+		b.Bold(false).Justify(JustifyLeft).Println(SeparatorLine(roll))
+	}
+
 	// 3. Items Table Header
 	b.Bold(true).
 		Println(FormatColumns(
@@ -256,6 +294,14 @@ func GenerateReceipt80mm(data ReceiptData) []byte {
 		lines := FormatItemLines80mm(item.Name, item.Quantity, item.TotalPrice)
 		for _, l := range lines {
 			b.Println(l)
+		}
+		if spice := strings.TrimSpace(strings.ToUpper(item.SpiceLevel)); spice != "" && spice != "NONE" {
+			b.Println("  [SPICE: " + spice + "]")
+		}
+		if thermalNote := sanitizeThermalNote(item.CustomerNote); thermalNote != "" {
+			for _, wl := range WrapText("  Note: "+thermalNote, roll) {
+				b.Println(wl)
+			}
 		}
 	}
 	b.Println(SeparatorLine(roll))
@@ -302,8 +348,21 @@ func GenerateReceipt80mm(data ReceiptData) []byte {
 	if data.Order.TransactionID != "" {
 		b.Println("Txn ID: " + data.Order.TransactionID)
 	}
-	if data.Order.Notes != "" {
-		b.Println("Notes: " + data.Order.Notes)
+	if thermalOrderNotes := sanitizeThermalNote(data.Order.Notes); thermalOrderNotes != "" {
+		b.Println("Notes: " + thermalOrderNotes)
+	}
+
+	if earnCode := strings.TrimSpace(data.Order.LoyaltyEarnCode); earnCode != "" {
+		b.Println(SeparatorLine(roll))
+		b.Justify(JustifyCenter).Bold(true).Println("LOYALTY REWARD CODE").Bold(false)
+		b.Println("Earn Code: " + earnCode)
+		if rtxt := sanitizeThermalNote(data.Order.LoyaltyRewardText); rtxt != "" {
+			b.Println(rtxt)
+		}
+		cleanCode := strings.ReplaceAll(earnCode, "#", "")
+		if cleanCode != "" && isThermalASCII(cleanCode) {
+			b.Barcode(cleanCode)
+		}
 	}
 
 	b.LineFeed(1)
@@ -373,6 +432,16 @@ func generateReceipt58mm(data ReceiptData) []byte {
 	))
 	b.Println(SeparatorLine(roll))
 
+	if data.Order.AllergyAlert || strings.TrimSpace(data.Order.AllergyNote) != "" {
+		b.Justify(JustifyCenter).Bold(true).Println("*** ALLERGY ***").Bold(false).Justify(JustifyLeft)
+		if allergyText := sanitizeThermalNote(data.Order.AllergyNote); allergyText != "" {
+			for _, wl := range WrapText(allergyText, roll) {
+				b.Println(wl)
+			}
+		}
+		b.Println(SeparatorLine(roll))
+	}
+
 	// Items (32 columns: desc 18, qty 3, price 9)
 	for _, item := range data.Items {
 		wrapped := WrapText(item.Name, 18)
@@ -390,6 +459,12 @@ func generateReceipt58mm(data ReceiptData) []byte {
 				))
 			}
 		}
+		if spice := strings.TrimSpace(strings.ToUpper(item.SpiceLevel)); spice != "" && spice != "NONE" {
+			b.Println(" [SPICE:" + spice + "]")
+		}
+		if thermalNote := sanitizeThermalNote(item.CustomerNote); thermalNote != "" {
+			b.Println(" Note: " + thermalNote)
+		}
 	}
 	b.Println(SeparatorLine(roll))
 	b.Println(FormatColumns(
@@ -406,6 +481,9 @@ func generateReceipt58mm(data ReceiptData) []byte {
 		Column{Text: fmt.Sprintf("Rs.%.2f", data.Totals.GrandTotal), Width: 13, Right: true},
 	)).Bold(false)
 	b.Println(SeparatorLine(roll))
+	if earnCode := strings.TrimSpace(data.Order.LoyaltyEarnCode); earnCode != "" {
+		b.Justify(JustifyCenter).Bold(true).Println("Earn Code: " + earnCode).Bold(false)
+	}
 	b.Justify(JustifyCenter).
 		Println("Payment: " + data.Order.PaymentMode).
 		Println("*** THANK YOU ***").

@@ -25,13 +25,15 @@ const (
 
 // PrintOrderItem represents an item in the JSON print payload.
 type PrintOrderItem struct {
-	ID         string  `json:"id,omitempty"`
-	Name       string  `json:"name"`
-	Quantity   int     `json:"quantity"`
-	UnitPrice  float64 `json:"unitPrice"`
-	TotalPrice float64 `json:"totalPrice"`
-	TaxRate    float64 `json:"taxRate,omitempty"`
-	Category   string  `json:"category,omitempty"`
+	ID           string  `json:"id,omitempty"`
+	Name         string  `json:"name"`
+	Quantity     int     `json:"quantity"`
+	UnitPrice    float64 `json:"unitPrice"`
+	TotalPrice   float64 `json:"totalPrice"`
+	TaxRate      float64 `json:"taxRate,omitempty"`
+	Category     string  `json:"category,omitempty"`
+	SpiceLevel   string  `json:"spiceLevel,omitempty"`
+	CustomerNote string  `json:"customerNote,omitempty"`
 }
 
 // TaxBreakdown represents the itemized GST taxes in the JSON payload.
@@ -74,9 +76,13 @@ type PrintRequest struct {
 	PaymentMode    string           `json:"paymentMode,omitempty"`
 	OpenCashDrawer bool             `json:"openCashDrawer"`
 	TransactionID  string           `json:"transactionId,omitempty"`
-	Timestamp      string           `json:"timestamp,omitempty"`
-	Notes          string           `json:"notes,omitempty"`
-	Store          StoreDetails     `json:"store,omitempty"`
+	Timestamp         string           `json:"timestamp,omitempty"`
+	Notes             string           `json:"notes,omitempty"`
+	AllergyAlert      bool             `json:"allergyAlert,omitempty"`
+	AllergyNote       string           `json:"allergyNote,omitempty"`
+	LoyaltyEarnCode   string           `json:"loyaltyEarnCode,omitempty"`
+	LoyaltyRewardText string           `json:"loyaltyRewardText,omitempty"`
+	Store             StoreDetails     `json:"store,omitempty"`
 	Items          []PrintOrderItem `json:"items"`
 	Taxes          TaxBreakdown     `json:"taxes"`
 	Totals         PrintOrderTotals `json:"totals"`
@@ -122,11 +128,13 @@ func (r *PrintRequest) ToReceiptData() printer.ReceiptData {
 			total = it.UnitPrice * float64(it.Quantity)
 		}
 		items[i] = printer.ReceiptItem{
-			Name:       it.Name,
-			Quantity:   it.Quantity,
-			UnitPrice:  it.UnitPrice,
-			TotalPrice: total,
-			TaxRate:    it.TaxRate,
+			Name:         it.Name,
+			Quantity:     it.Quantity,
+			UnitPrice:    it.UnitPrice,
+			TotalPrice:   total,
+			TaxRate:      it.TaxRate,
+			SpiceLevel:   it.SpiceLevel,
+			CustomerNote: it.CustomerNote,
 		}
 	}
 
@@ -142,14 +150,18 @@ func (r *PrintRequest) ToReceiptData() printer.ReceiptData {
 			Phone:   r.Store.Phone,
 		},
 		Order: printer.ReceiptOrder{
-			OrderID:       r.OrderID,
-			BillNumber:    r.BillNumber,
-			TableNumber:   r.TableNumber,
-			ServerName:    r.ServerName,
-			PaymentMode:   r.PaymentMode,
-			TransactionID: r.TransactionID,
-			Timestamp:     r.Timestamp,
-			Notes:         r.Notes,
+			OrderID:           r.OrderID,
+			BillNumber:        r.BillNumber,
+			TableNumber:       r.TableNumber,
+			ServerName:        r.ServerName,
+			PaymentMode:       r.PaymentMode,
+			TransactionID:     r.TransactionID,
+			Timestamp:         r.Timestamp,
+			Notes:             r.Notes,
+			AllergyAlert:      r.AllergyAlert,
+			AllergyNote:       r.AllergyNote,
+			LoyaltyEarnCode:   r.LoyaltyEarnCode,
+			LoyaltyRewardText: r.LoyaltyRewardText,
 		},
 		Items: items,
 		Taxes: printer.ReceiptTaxes{
