@@ -1,7 +1,7 @@
 package com.nelja.urqr.common.access;
 
-import com.nelja.urqr.auth.hotel.Hotel;
-import com.nelja.urqr.auth.hotel.HotelRepository;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.DayOfWeek;
@@ -45,17 +45,30 @@ public class PromoSchedulePricingService {
     private static final DateTimeFormatter TIME_24H = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter TIME_12H = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
 
-    private final HotelRepository hotels;
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private final HotelRuleLoader ruleLoader;
     private final JdbcTemplate jdbc;
     private final LiveOrderEtaService liveOrderEta;
     private final Map<String, CachedHotelRules> hotelRulesCache = new ConcurrentHashMap<>();
 
+    @FunctionalInterface
+    public interface HotelRuleLoader {
+        HotelRuleRow load(String hotelId);
+    }
+
+    public record HotelRuleRow(String timezone, Map<String, Object> receiptDetails) { }
+
     private record CachedHotelRules(PromoScheduleConfig config, ZoneId zoneId, Instant cachedAt) { }
 
     @Autowired
-    public PromoSchedulePricingService(HotelRepository hotels, JdbcTemplate jdbc,
+    public PromoSchedulePricingService(JdbcTemplate jdbc,
             @Autowired(required = false) LiveOrderEtaService liveOrderEta) {
-        this.hotels = hotels;
+        this((HotelRuleLoader) null, jdbc, liveOrderEta);
+    }
+
+    public PromoSchedulePricingService(HotelRuleLoader ruleLoader, JdbcTemplate jdbc,
+            LiveOrderEtaService liveOrderEta) {
+        this.ruleLoader = ruleLoader;
         this.jdbc = jdbc;
         this.liveOrderEta = liveOrderEta;
     }
@@ -808,17 +821,44 @@ public class PromoSchedulePricingService {
         if (cached != null && cached.cachedAt().isAfter(Instant.now().minusSeconds(10))) {
             return new HotelRulesSnapshot(cached.config(), cached.zoneId());
         }
-        Hotel hotel = hotels.findById(hotelId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Hotel not found"));
-        PromoScheduleConfig config = extractConfig(hotel.getReceiptDetails());
+        HotelRuleRow row = loadHotelRuleRow(hotelId);
+        PromoScheduleConfig config = extractConfig(row.receiptDetails());
         ZoneId zoneId;
         try {
-            zoneId = ZoneId.of(hotel.getTimezone());
+            zoneId = ZoneId.of(row.timezone());
         } catch (Exception ex) {
             zoneId = ZoneId.of("Asia/Kolkata");
         }
         hotelRulesCache.put(hotelId, new CachedHotelRules(config, zoneId, Instant.now()));
         return new HotelRulesSnapshot(config, zoneId);
+    }
+
+    private HotelRuleRow loadHotelRuleRow(String hotelId) {
+        if (ruleLoader != null) {
+            HotelRuleRow row = ruleLoader.load(hotelId);
+            if (row == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Hotel not found");
+            }
+            return row;
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT timezone, receipt_details::text AS details_json FROM hotel WHERE id = ?",
+                hotelId);
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Hotel not found");
+        }
+        Map<String, Object> first = rows.getFirst();
+        String timezone = first.get("timezone") == null ? "Asia/Kolkata" : String.valueOf(first.get("timezone"));
+        Map<String, Object> details = Map.of();
+        Object rawJson = first.get("details_json");
+        if (rawJson != null && !String.valueOf(rawJson).isBlank()) {
+            try {
+                details = JSON.readValue(String.valueOf(rawJson), new TypeReference<Map<String, Object>>() { });
+            } catch (Exception ignored) {
+                details = Map.of();
+            }
+        }
+        return new HotelRuleRow(timezone, details);
     }
 
     private record HotelRulesSnapshot(PromoScheduleConfig config, ZoneId zoneId) { }

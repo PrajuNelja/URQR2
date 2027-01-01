@@ -23,6 +23,8 @@ public class MenuCatalogBulkService {
 
     private static final List<String> REQUIRED_COLUMNS =
             List.of("category", "name", "priceinr", "cgst", "sgst", "veg", "kitchenstation");
+    private static final Set<String> OPTIONAL_COLUMNS =
+            Set.of("dietarytype", "allergens", "spicelevel", "spicerequired", "namehi", "namekn", "nameta");
     private static final Set<String> STATIONS = Set.of("ALL", "HOT_KITCHEN", "GRILL", "BEVERAGES", "DESSERTS");
     private static final Pattern ITEM_NAME =
             Pattern.compile("^(?=(?:.*\\p{L}){3,})[\\p{L}\\p{N} .,&'()/+_-]+$");
@@ -132,9 +134,17 @@ public class MenuCatalogBulkService {
                     errors.add(new RowError(rowNumber, "kitchenStation", "Unsupported kitchen station"));
                 }
             }
+            String dietaryType = columnIndexes.containsKey("dietarytype")
+                    ? optionalValue(cells, columnIndexes, "dietarytype")
+                    : null;
+            List<String> allergens = parseAllergenCell(optionalValue(cells, columnIndexes, "allergens"));
+            String spiceLevel = parseSpiceCell(optionalValue(cells, columnIndexes, "spicelevel"));
+            boolean spiceRequired = parseOptionalBoolean(optionalValue(cells, columnIndexes, "spicerequired"));
+            Map<String, Map<String, String>> translations = parseTranslationCells(cells, columnIndexes);
             if (category != null && price != null && cgst != null && sgst != null && vegetarian != null
                     && stationValid && name.length() <= 160 && ITEM_NAME.matcher(name).matches()) {
-                parsed.add(new ParsedMenuItem(category, name, price, cgst, sgst, vegetarian, station));
+                parsed.add(new ParsedMenuItem(category, name, price, cgst, sgst, vegetarian, station,
+                        dietaryType, allergens, spiceLevel, spiceRequired, translations));
             }
         }
         if (!errors.isEmpty()) return new ImportResponse(0, List.copyOf(errors));
@@ -148,8 +158,21 @@ public class MenuCatalogBulkService {
                     hotelId, row.category().getId(), row.name(), row.price());
             item.update(row.category().getId(), row.name(), row.price(),
                     row.cgst(), row.sgst(), BigDecimal.ZERO, BigDecimal.ZERO);
-            item.setVegetarian(row.vegetarian());
+            if (row.dietaryType() != null && !row.dietaryType().isBlank()) {
+                try {
+                    item.setDietaryType(row.dietaryType());
+                    item.setVegetarian("VEG".equals(item.getDietaryType()) || "JAIN".equals(item.getDietaryType()));
+                } catch (IllegalArgumentException ignored) {
+                    item.setVegetarian(row.vegetarian());
+                }
+            } else {
+                item.setVegetarian(row.vegetarian());
+            }
             item.setKitchenStation(row.station());
+            item.setAllergens(row.allergens());
+            item.setSpiceLevel(row.spiceLevel());
+            item.setSpiceRequired(row.spiceRequired());
+            item.setTranslations(row.translations());
             saved.add(item);
         }
         items.saveAll(saved);
@@ -193,7 +216,7 @@ public class MenuCatalogBulkService {
     @Transactional(readOnly = true)
     public String exportCsv(String hotelId) {
         StringBuilder csv = new StringBuilder(
-                "category,name,priceInr,cgst,sgst,veg,kitchenStation\r\n");
+                "category,name,priceInr,cgst,sgst,veg,kitchenStation,dietaryType,allergens,spiceLevel,spiceRequired,nameHi,nameKn,nameTa\r\n");
         for (MenuItem item : items.findAllActiveWithCategory(hotelId)) {
             append(csv, item.getCategoryName());
             append(csv, item.getName());
@@ -202,6 +225,14 @@ public class MenuCatalogBulkService {
             append(csv, item.getSgstRate().toPlainString());
             append(csv, Boolean.toString(item.isVegetarian()));
             append(csv, item.getKitchenStation());
+            append(csv, item.getDietaryType() == null ? "" : item.getDietaryType());
+            append(csv, item.getAllergens().isEmpty() ? "" : String.join("|", item.getAllergens()));
+            append(csv, item.getSpiceLevel());
+            append(csv, Boolean.toString(item.isSpiceRequired()));
+            Map<String, Map<String, String>> tr = item.getTranslations();
+            append(csv, tr.getOrDefault("hi", Map.of()).getOrDefault("name", ""));
+            append(csv, tr.getOrDefault("kn", Map.of()).getOrDefault("name", ""));
+            append(csv, tr.getOrDefault("ta", Map.of()).getOrDefault("name", ""));
             csv.setLength(csv.length() - 1);
             csv.append("\r\n");
         }
@@ -247,13 +278,62 @@ public class MenuCatalogBulkService {
         for (int index = 0; index < headers.size(); index++) {
             String header = headers.get(index).replace("\uFEFF", "").trim().toLowerCase(Locale.ROOT);
             if (indexes.putIfAbsent(header, index) != null) return null;
+            if (!REQUIRED_COLUMNS.contains(header) && !OPTIONAL_COLUMNS.contains(header)) {
+                return null;
+            }
         }
-        return indexes.keySet().containsAll(REQUIRED_COLUMNS) && indexes.size() == REQUIRED_COLUMNS.size()
-                ? indexes : null;
+        return indexes.keySet().containsAll(REQUIRED_COLUMNS) ? indexes : null;
     }
 
     private static String value(List<String> cells, Map<String, Integer> indexes, String column) {
         return cells.get(indexes.get(column));
+    }
+
+    private static String optionalValue(List<String> cells, Map<String, Integer> indexes, String column) {
+        Integer idx = indexes.get(column);
+        if (idx == null || idx >= cells.size()) return "";
+        return cells.get(idx);
+    }
+
+    private static List<String> parseAllergenCell(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String part : raw.split("[|;]")) {
+            String clean = part.trim().toUpperCase(Locale.ROOT);
+            if (com.nelja.urqr.common.access.MenuLocalizationService.STANDARD_ALLERGENS.contains(clean)
+                    && !out.contains(clean)) {
+                out.add(clean);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static String parseSpiceCell(String raw) {
+        if (raw == null || raw.isBlank()) return "NONE";
+        String clean = raw.trim().toUpperCase(Locale.ROOT);
+        return com.nelja.urqr.common.access.MenuLocalizationService.STANDARD_SPICE_LEVELS.contains(clean)
+                ? clean : "NONE";
+    }
+
+    private static boolean parseOptionalBoolean(String raw) {
+        if (raw == null || raw.isBlank()) return false;
+        String clean = raw.trim().toLowerCase(Locale.ROOT);
+        return "true".equals(clean) || "yes".equals(clean) || "1".equals(clean);
+    }
+
+    private static Map<String, Map<String, String>> parseTranslationCells(
+            List<String> cells, Map<String, Integer> indexes) {
+        Map<String, Map<String, String>> out = new HashMap<>();
+        putTranslation(out, "hi", optionalValue(cells, indexes, "namehi"));
+        putTranslation(out, "kn", optionalValue(cells, indexes, "namekn"));
+        putTranslation(out, "ta", optionalValue(cells, indexes, "nameta"));
+        return out.isEmpty() ? Map.of() : out;
+    }
+
+    private static void putTranslation(Map<String, Map<String, String>> out, String locale, String value) {
+        if (value != null && !value.isBlank()) {
+            out.put(locale, Map.of("name", value.trim()));
+        }
     }
 
     private static List<List<String>> parseCsv(String input) {
@@ -306,7 +386,9 @@ public class MenuCatalogBulkService {
     }
 
     private record ParsedMenuItem(MenuCategory category, String name, BigDecimal price,
-            BigDecimal cgst, BigDecimal sgst, boolean vegetarian, String station) { }
+            BigDecimal cgst, BigDecimal sgst, boolean vegetarian, String station,
+            String dietaryType, List<String> allergens, String spiceLevel,
+            boolean spiceRequired, Map<String, Map<String, String>> translations) { }
 
     public record RowError(int row, String field, String message) { }
     public record ImportResponse(int imported, List<RowError> errors) { }
