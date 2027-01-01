@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -59,11 +60,17 @@ public class LiveOrderEtaService {
             "DESSERTS", "Desserts",
             "ALL", "Kitchen");
 
+    private static final long BACKLOG_CACHE_TTL_MS = 5_000L;
+    private static final long KDS_TOUCH_INTERVAL_MS = 5_000L;
+
     private final JdbcTemplate jdbc;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final HotelKitchenStationService stationService;
     private final ConcurrentHashMap<String, CachedHotelConfig> configCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CachedBacklog> backlogCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Long> lastKdsTouchMs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, AtomicLong> boardEpochByHotel = new ConcurrentHashMap<>();
 
     @Autowired
     public LiveOrderEtaService(
@@ -148,6 +155,13 @@ public class LiveOrderEtaService {
             List<OrderItemEtaInfo> items,
             List<StationProgressSummary> stationProgress) {}
 
+    public record KitchenTicketEtaInput(
+            String key,
+            String orderId,
+            String orderType,
+            Instant ticketCreatedAt,
+            List<OrderItemEtaInput> items) {}
+
     public record KitchenTicketEtaSummary(
             Integer etaMinMinutes,
             Integer etaMaxMinutes,
@@ -158,13 +172,29 @@ public class LiveOrderEtaService {
 
     private record CachedHotelConfig(long expiresAtMs, HotelEtaConfig config) {}
 
+    private record CachedBacklog(long expiresAtMs, Map<String, Integer> backlog) {}
+
     private record StationBacklogPayload(long updatedAtEpochMs, Map<String, Integer> stations) {}
 
     private record ActiveQueueRow(String stationCode, String menuItemId, int quantity, String kitchenStatus) {}
 
+    public long currentBoardEpoch(String hotelId) {
+        if (hotelId == null) return 0L;
+        AtomicLong counter = boardEpochByHotel.get(hotelId);
+        return counter == null ? 0L : counter.get();
+    }
+
+    public void bumpBoardEpoch(String hotelId) {
+        if (hotelId == null || hotelId.isBlank()) return;
+        backlogCache.remove(hotelId);
+        boardEpochByHotel.computeIfAbsent(hotelId, k -> new AtomicLong(0L)).incrementAndGet();
+    }
+
     public void evictHotelConfig(String hotelId) {
         if (hotelId != null) {
             configCache.remove(hotelId);
+            lastKdsTouchMs.remove(hotelId);
+            bumpBoardEpoch(hotelId);
         }
     }
 
@@ -322,6 +352,11 @@ public class LiveOrderEtaService {
 
     public void touchKdsActive(String hotelId) {
         if (hotelId == null || hotelId.isBlank() || redis == null) return;
+        long now = System.currentTimeMillis();
+        Long lastTouch = lastKdsTouchMs.get(hotelId);
+        if (lastTouch != null && (now - lastTouch) < KDS_TOUCH_INTERVAL_MS) {
+            return;
+        }
         try {
             boolean wasOffline = isKdsDroppedOffline(hotelId);
             boolean missingStations = !Boolean.TRUE.equals(redis.hasKey(REDIS_STATION_PREFIX + hotelId));
@@ -330,6 +365,7 @@ public class LiveOrderEtaService {
             if (wasOffline || missingStations) {
                 rebuildHotelStationQueue(hotelId);
             }
+            lastKdsTouchMs.put(hotelId, now);
         } catch (RuntimeException ignored) {
             // Redis unavailability degrades gracefully to DB rebuild or base prep time.
         }
@@ -337,6 +373,7 @@ public class LiveOrderEtaService {
 
     public void onOrderCreated(String hotelId, String orderId) {
         if (hotelId == null || hotelId.isBlank()) return;
+        bumpBoardEpoch(hotelId);
         try {
             HotelEtaConfig config = getHotelEtaConfig(hotelId);
             Map<String, Integer> currentBacklog = rebuildHotelStationQueueInternal(hotelId, config);
@@ -357,6 +394,7 @@ public class LiveOrderEtaService {
 
     public void onOrderUpdated(String hotelId, String orderId) {
         if (hotelId == null || hotelId.isBlank()) return;
+        bumpBoardEpoch(hotelId);
         try {
             HotelEtaConfig config = getHotelEtaConfig(hotelId);
             Map<String, Integer> currentBacklog = rebuildHotelStationQueueInternal(hotelId, config);
@@ -381,6 +419,7 @@ public class LiveOrderEtaService {
 
     public void onOrderCancelled(String hotelId, String orderId) {
         if (hotelId == null || hotelId.isBlank()) return;
+        bumpBoardEpoch(hotelId);
         try {
             if (redis != null && orderId != null && !orderId.isBlank()) {
                 redis.delete(REDIS_ORDER_LOCK_PREFIX + hotelId + ":" + orderId);
@@ -392,6 +431,7 @@ public class LiveOrderEtaService {
 
     public void onKitchenUpdated(String hotelId, String orderId, boolean firedFromHeld) {
         if (hotelId == null || hotelId.isBlank()) return;
+        bumpBoardEpoch(hotelId);
         try {
             if (redis != null) {
                 redis.opsForValue().set(REDIS_KDS_ONLINE_PREFIX + hotelId, "1", REDIS_KDS_ONLINE_TTL);
@@ -558,9 +598,80 @@ public class LiveOrderEtaService {
         Map<String, Integer> orderLock = (orderId != null && hasQueuedItems)
                 ? readOrRebuildOrderLock(hotelId, orderId, created, config)
                 : Map.of();
+        return summarizeKitchenTicketEta(config, liveBacklog, orderLock, effectiveNow, created, orderType, items);
+    }
+
+    /**
+     * Batch computes live ETAs across a list of kitchen tickets in creation order
+     * using one hotel config lookup, one station backlog read, and batched Redis lock reads.
+     */
+    public Map<String, KitchenTicketEtaSummary> computeKitchenTicketEtas(
+            String hotelId,
+            List<KitchenTicketEtaInput> tickets,
+            Instant serverNow) {
+        if (tickets == null || tickets.isEmpty()) {
+            return Map.of();
+        }
+        HotelEtaConfig config = getHotelEtaConfig(hotelId);
+        Instant effectiveNow = serverNow != null ? serverNow : Instant.now();
+        Map<String, Integer> liveBacklog = readStationBacklog(hotelId, config);
+
+        List<String> orderIdsNeedingLocks = new ArrayList<>();
+        Set<String> seenOrderIds = new HashSet<>();
+        for (KitchenTicketEtaInput ticket : tickets) {
+            if (ticket == null || ticket.orderId() == null) continue;
+            boolean hasQueued = ticket.items() != null && ticket.items().stream()
+                    .anyMatch(i -> i.kitchenStatus() == null || "QUEUED".equalsIgnoreCase(i.kitchenStatus()));
+            if (hasQueued && seenOrderIds.add(ticket.orderId())) {
+                orderIdsNeedingLocks.add(ticket.orderId());
+            }
+        }
+        Map<String, Map<String, Integer>> cachedLocks = orderIdsNeedingLocks.size() <= 100
+                ? readOrderLocksBatch(hotelId, orderIdsNeedingLocks)
+                : Map.of();
+
+        Map<String, KitchenTicketEtaSummary> summaries = new LinkedHashMap<>(tickets.size());
+        Map<String, Integer> runningAheadByStation = new HashMap<>();
+        for (KitchenTicketEtaInput ticket : tickets) {
+            if (ticket == null || ticket.key() == null) continue;
+            Instant created = ticket.ticketCreatedAt() != null ? ticket.ticketCreatedAt() : effectiveNow;
+            Map<String, Integer> orderLock = ticket.orderId() != null
+                    ? cachedLocks.getOrDefault(ticket.orderId(), runningAheadByStation)
+                    : runningAheadByStation;
+            summaries.put(
+                    ticket.key(),
+                    summarizeKitchenTicketEta(
+                            config, liveBacklog, orderLock, effectiveNow, created, ticket.orderType(), ticket.items()));
+            if (ticket.items() != null) {
+                for (OrderItemEtaInput item : ticket.items()) {
+                    String status = item.kitchenStatus() == null ? "QUEUED" : item.kitchenStatus().trim().toUpperCase(Locale.ROOT);
+                    if (!"QUEUED".equals(status) && !"PREPARING".equals(status)) continue;
+                    String effectiveStation = resolveEffectiveStation(config, item.kitchenStation());
+                    int basePrep = resolveBasePrepMinutes(config, item.menuItemId(), item.kitchenStation(), effectiveStation);
+                    int work = scalePrepForQuantity(basePrep, Math.max(1, item.quantity()));
+                    if ("PREPARING".equals(status)) {
+                        work = Math.max(1, Math.round(work * 0.5f));
+                    }
+                    runningAheadByStation.merge(effectiveStation, work, Integer::sum);
+                }
+            }
+        }
+        return summaries;
+    }
+
+    private KitchenTicketEtaSummary summarizeKitchenTicketEta(
+            HotelEtaConfig config,
+            Map<String, Integer> liveBacklog,
+            Map<String, Integer> orderLock,
+            Instant effectiveNow,
+            Instant created,
+            String orderType,
+            List<OrderItemEtaInput> items) {
         boolean takeaway = isTakeawayOrderType(orderType);
 
-        Map<String, OrderItemEtaInfo> itemsById = new LinkedHashMap<>();
+        Map<String, OrderItemEtaInfo> itemsById = (items != null && items.size() <= 1)
+                ? new HashMap<>(2)
+                : new LinkedHashMap<>();
         int maxEtaMin = 0;
         int maxEtaMax = 0;
         boolean hasActiveNumeric = false;
@@ -951,6 +1062,11 @@ public class LiveOrderEtaService {
     }
 
     private Map<String, Integer> readStationBacklog(String hotelId, HotelEtaConfig config) {
+        long nowMs = System.currentTimeMillis();
+        CachedBacklog cached = backlogCache.get(hotelId);
+        if (cached != null && cached.expiresAtMs() > nowMs) {
+            return cached.backlog();
+        }
         if (isKdsDroppedOffline(hotelId)) {
             return Map.of();
         }
@@ -960,7 +1076,9 @@ public class LiveOrderEtaService {
                 if (raw != null && !raw.isBlank()) {
                     StationBacklogPayload parsed = objectMapper.readValue(raw, StationBacklogPayload.class);
                     if (parsed != null && parsed.stations() != null) {
-                        return parsed.stations();
+                        Map<String, Integer> result = parsed.stations();
+                        backlogCache.put(hotelId, new CachedBacklog(nowMs + BACKLOG_CACHE_TTL_MS, result));
+                        return result;
                     }
                 }
             } catch (Exception ignored) {
@@ -970,11 +1088,13 @@ public class LiveOrderEtaService {
     }
 
     private void writeStationBacklog(String hotelId, Map<String, Integer> backlog) {
+        Map<String, Integer> safeBacklog = backlog == null ? Map.of() : Map.copyOf(backlog);
+        backlogCache.put(hotelId, new CachedBacklog(System.currentTimeMillis() + BACKLOG_CACHE_TTL_MS, safeBacklog));
         if (redis == null) return;
         try {
             StationBacklogPayload payload = new StationBacklogPayload(
                     System.currentTimeMillis(),
-                    backlog == null ? Map.of() : backlog);
+                    safeBacklog);
             redis.opsForValue().set(
                     REDIS_STATION_PREFIX + hotelId,
                     objectMapper.writeValueAsString(payload),
@@ -1062,6 +1182,40 @@ public class LiveOrderEtaService {
         } catch (RuntimeException ignored) {
             return Map.of();
         }
+    }
+
+    private Map<String, Map<String, Integer>> readOrderLocksBatch(String hotelId, List<String> orderIds) {
+        if (redis == null || hotelId == null || orderIds == null || orderIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Map<String, Integer>> resolved = new HashMap<>();
+        int chunkSize = 500;
+        for (int start = 0; start < orderIds.size(); start += chunkSize) {
+            int end = Math.min(start + chunkSize, orderIds.size());
+            List<String> slice = orderIds.subList(start, end);
+            List<String> keys = new ArrayList<>(slice.size());
+            for (String orderId : slice) {
+                keys.add(REDIS_ORDER_LOCK_PREFIX + hotelId + ":" + orderId);
+            }
+            try {
+                List<String> values = redis.opsForValue().multiGet(keys);
+                if (values == null) continue;
+                for (int i = 0; i < Math.min(slice.size(), values.size()); i++) {
+                    String raw = values.get(i);
+                    if (raw == null || raw.isBlank()) continue;
+                    try {
+                        Map<String, Integer> parsed = objectMapper.readValue(raw, new TypeReference<>() {});
+                        if (parsed != null) {
+                            resolved.put(slice.get(i), parsed);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            } catch (Exception ignored) {
+                return resolved;
+            }
+        }
+        return resolved;
     }
 
     private Map<String, Integer> readOrderLockRaw(String hotelId, String orderId) {

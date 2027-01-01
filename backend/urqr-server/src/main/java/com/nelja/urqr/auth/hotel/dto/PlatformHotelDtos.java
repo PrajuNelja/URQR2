@@ -14,11 +14,19 @@ public final class PlatformHotelDtos {
 
     public record HotelSummary(String hotelId, String name, String currencyCode, String timezone,
             String status, Instant createdAt, long activeChairCount, long todayOrderCount,
-            boolean liveEtaEnabled, String etaTimingMode) {
+            boolean liveEtaEnabled, String etaTimingMode,
+            boolean multilingualEnabled, boolean loyaltyEnabled, boolean whatsappReceiptsEnabled,
+            String loyaltyCustomerDetailsMode) {
+        public HotelSummary(String hotelId, String name, String currencyCode, String timezone,
+                String status, Instant createdAt, long activeChairCount, long todayOrderCount,
+                boolean liveEtaEnabled, String etaTimingMode) {
+            this(hotelId, name, currencyCode, timezone, status, createdAt, activeChairCount, todayOrderCount,
+                    liveEtaEnabled, etaTimingMode, true, true, true, "OPTIONAL_DETAILS");
+        }
         public HotelSummary(String hotelId, String name, String currencyCode, String timezone,
                 String status, Instant createdAt, long activeChairCount, long todayOrderCount) {
             this(hotelId, name, currencyCode, timezone, status, createdAt, activeChairCount, todayOrderCount,
-                    true, "STATION_WISE");
+                    true, "STATION_WISE", true, true, true, "OPTIONAL_DETAILS");
         }
     }
 
@@ -28,7 +36,33 @@ public final class PlatformHotelDtos {
             String etaTimingMode,
             java.util.Map<String, com.nelja.urqr.common.access.LiveOrderEtaService.StationEtaSetting> etaStationDefaults,
             boolean combosHappyHourEnabled,
-            com.nelja.urqr.common.access.PromoSchedulePricingService.PromoScheduleConfig promoRules) {
+            com.nelja.urqr.common.access.PromoSchedulePricingService.PromoScheduleConfig promoRules,
+            boolean multilingualEnabled,
+            boolean guestMultilingualEnabled,
+            java.util.List<String> enabledLocales,
+            String defaultLocale,
+            String defaultSpiceLevel,
+            String crossContactDisclaimer,
+            boolean allergyAlertEnabled,
+            boolean loyaltyEnabled,
+            boolean whatsappReceiptsEnabled,
+            String loyaltyCustomerDetailsMode,
+            com.nelja.urqr.common.access.LoyaltyAndWhatsAppService.Feature5Policy loyaltyPolicy) {
+        public HotelSettings(String hotelId, BigDecimal cgstRate, BigDecimal sgstRate, BigDecimal vatRate,
+                String receiptHeader, String receiptFooter, boolean selfCheckoutEnabled,
+                boolean payAtCounterEnabled, boolean splitBillEnabled, boolean liveEtaEnabled,
+                String etaTimingMode,
+                java.util.Map<String, com.nelja.urqr.common.access.LiveOrderEtaService.StationEtaSetting> etaStationDefaults,
+                boolean combosHappyHourEnabled,
+                com.nelja.urqr.common.access.PromoSchedulePricingService.PromoScheduleConfig promoRules) {
+            this(hotelId, cgstRate, sgstRate, vatRate, receiptHeader, receiptFooter, selfCheckoutEnabled,
+                    payAtCounterEnabled, splitBillEnabled, liveEtaEnabled, etaTimingMode, etaStationDefaults,
+                    combosHappyHourEnabled, promoRules, true, true, java.util.List.of("en", "hi", "kn", "ta"),
+                    "en", "MEDIUM",
+                    com.nelja.urqr.common.access.MenuLocalizationService.DEFAULT_CROSS_CONTACT_DISCLAIMER,
+                    true, true, true, "OPTIONAL_DETAILS",
+                    com.nelja.urqr.common.access.LoyaltyAndWhatsAppService.Feature5Policy.defaults(hotelId));
+        }
         public HotelSettings(String hotelId, BigDecimal cgstRate, BigDecimal sgstRate, BigDecimal vatRate,
                 String receiptHeader, String receiptFooter, boolean selfCheckoutEnabled,
                 boolean payAtCounterEnabled, boolean splitBillEnabled, boolean liveEtaEnabled,
@@ -79,7 +113,32 @@ public final class PlatformHotelDtos {
             String etaTimingMode,
             java.util.Map<String, com.nelja.urqr.common.access.LiveOrderEtaService.StationEtaSetting> etaStationDefaults,
             Boolean combosHappyHourEnabled,
-            com.nelja.urqr.common.access.PromoSchedulePricingService.PromoScheduleConfigPatch promoRules) {
+            com.nelja.urqr.common.access.PromoSchedulePricingService.PromoScheduleConfigPatch promoRules,
+            Boolean guestMultilingualEnabled,
+            java.util.List<String> enabledLocales,
+            String defaultLocale,
+            String defaultSpiceLevel,
+            String crossContactDisclaimer,
+            Boolean allergyAlertEnabled) {
+        public HotelSettingsPatch(
+                BigDecimal cgstRate,
+                BigDecimal sgstRate,
+                BigDecimal vatRate,
+                String receiptHeader,
+                String receiptFooter,
+                Boolean selfCheckoutEnabled,
+                Boolean payAtCounterEnabled,
+                Boolean applyToAllItems,
+                Boolean splitBillEnabled,
+                Boolean liveEtaEnabled,
+                String etaTimingMode,
+                java.util.Map<String, com.nelja.urqr.common.access.LiveOrderEtaService.StationEtaSetting> etaStationDefaults,
+                Boolean combosHappyHourEnabled,
+                com.nelja.urqr.common.access.PromoSchedulePricingService.PromoScheduleConfigPatch promoRules) {
+            this(cgstRate, sgstRate, vatRate, receiptHeader, receiptFooter, selfCheckoutEnabled, payAtCounterEnabled,
+                    applyToAllItems, splitBillEnabled, liveEtaEnabled, etaTimingMode, etaStationDefaults,
+                    combosHappyHourEnabled, promoRules, null, null, null, null, null, null);
+        }
         public HotelSettingsPatch(
                 BigDecimal cgstRate,
                 BigDecimal sgstRate,

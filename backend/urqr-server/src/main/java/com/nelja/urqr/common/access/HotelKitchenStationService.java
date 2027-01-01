@@ -3,6 +3,7 @@ package com.nelja.urqr.common.access;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -30,7 +31,12 @@ public class HotelKitchenStationService {
             new StationDto("DESSERTS", "Desserts", true, 40)
     );
 
+    private static final long CACHE_TTL_MS = 5_000L;
+
     private final JdbcTemplate jdbc;
+    private final ConcurrentHashMap<String, CachedStations> stationCache = new ConcurrentHashMap<>();
+
+    private record CachedStations(long expiresAtMs, List<StationDto> allStations) { }
 
     public HotelKitchenStationService(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -38,35 +44,33 @@ public class HotelKitchenStationService {
 
     @Transactional(readOnly = true)
     public List<StationDto> listStations(String hotelId, boolean includeInactive) {
-        String sql = includeInactive
-                ? """
-                    SELECT code, label, active, sort_order
-                      FROM hotel_kitchen_station
-                     WHERE hotel_id = ?
-                     ORDER BY sort_order ASC, code ASC
-                  """
-                : """
-                    SELECT code, label, active, sort_order
-                      FROM hotel_kitchen_station
-                     WHERE hotel_id = ? AND active = TRUE
-                     ORDER BY sort_order ASC, code ASC
-                  """;
-        List<StationDto> rows = jdbc.query(sql, (rs, rowNum) -> new StationDto(
+        List<StationDto> allStations = loadAllStationsCached(hotelId);
+        if (includeInactive) {
+            return allStations;
+        }
+        return allStations.stream().filter(StationDto::active).toList();
+    }
+
+    private List<StationDto> loadAllStationsCached(String hotelId) {
+        long now = System.currentTimeMillis();
+        CachedStations cached = stationCache.get(hotelId);
+        if (cached != null && cached.expiresAtMs() > now) {
+            return cached.allStations();
+        }
+        List<StationDto> rows = jdbc.query("""
+                SELECT code, label, active, sort_order
+                  FROM hotel_kitchen_station
+                 WHERE hotel_id = ?
+                 ORDER BY sort_order ASC, code ASC
+                """, (rs, rowNum) -> new StationDto(
                 rs.getString("code"),
                 rs.getString("label"),
                 rs.getBoolean("active"),
                 rs.getInt("sort_order")
         ), hotelId);
-        if (!rows.isEmpty()) {
-            return rows;
-        }
-        Integer anyConfigured = jdbc.queryForObject(
-                "SELECT count(*) FROM hotel_kitchen_station WHERE hotel_id = ?",
-                Integer.class, hotelId);
-        if (anyConfigured != null && anyConfigured > 0) {
-            return List.of();
-        }
-        return DEFAULT_STATIONS;
+        List<StationDto> resolved = rows.isEmpty() ? DEFAULT_STATIONS : List.copyOf(rows);
+        stationCache.put(hotelId, new CachedStations(now + CACHE_TTL_MS, resolved));
+        return resolved;
     }
 
     @Transactional
@@ -95,6 +99,7 @@ public class HotelKitchenStationService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Kitchen station code already exists in this hotel", duplicate);
         }
+        stationCache.remove(hotelId);
         return new StationDto(code, label, true, nextOrder);
     }
 
@@ -145,6 +150,7 @@ public class HotelKitchenStationService {
                     """, hotelId, code);
         }
 
+        stationCache.remove(hotelId);
         return new StationDto(code, nextLabel, nextActive, current.sortOrder());
     }
 
@@ -160,23 +166,13 @@ public class HotelKitchenStationService {
         if (!STATION_CODE_PATTERN.matcher(normalized).matches()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported kitchen station");
         }
-        Integer configuredCount = jdbc.queryForObject(
-                "SELECT count(*) FROM hotel_kitchen_station WHERE hotel_id = ?",
-                Integer.class, hotelId);
-        if (configuredCount == null || configuredCount == 0) {
-            if (DEFAULT_CODES.contains(normalized)) {
+        List<StationDto> allStations = loadAllStationsCached(hotelId);
+        for (StationDto station : allStations) {
+            if (normalized.equals(station.code()) && (allowInactive || station.active())) {
                 return normalized;
             }
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported kitchen station");
         }
-        String sql = allowInactive
-                ? "SELECT count(*) FROM hotel_kitchen_station WHERE hotel_id = ? AND code = ?"
-                : "SELECT count(*) FROM hotel_kitchen_station WHERE hotel_id = ? AND code = ? AND active = TRUE";
-        Integer match = jdbc.queryForObject(sql, Integer.class, hotelId, normalized);
-        if (match == null || match == 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported kitchen station");
-        }
-        return normalized;
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported kitchen station");
     }
 
     private void ensureDefaults(String hotelId) {
