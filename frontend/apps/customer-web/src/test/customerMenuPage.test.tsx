@@ -82,9 +82,12 @@ describe("CustomerMenuPage, MobileShell, StickyCartBar & ItemDetailSheet", () =>
       expect(screen.getByText("Malabar Chicken Biryani")).toBeInTheDocument();
     });
 
-    // Veg filter hides non-veg Malabar Chicken Biryani
+    // Veg filter hides non-veg Malabar Chicken Biryani and reveals contextual allergen/spice strip
+    expect(screen.queryByTestId("active-allergen-filter-strip")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Food filter" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Veg" }));
+    expect(screen.getByTestId("active-allergen-filter-strip")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Gluten-Free" }).length).toBeGreaterThanOrEqual(1);
     expect(
       screen.queryByText("Malabar Chicken Biryani"),
     ).not.toBeInTheDocument();

@@ -33,6 +33,8 @@ export interface ThermalReceiptSheetProps {
   shareLabel?: string | null;
   shareNote?: string | null;
   paidShares?: Array<{ label: string; method: string; amountPaise: number }>;
+  loyaltyClaimCode?: string | null;
+  loyaltyClaimValuePaise?: number | null;
 }
 
 /**
@@ -67,6 +69,8 @@ export function ThermalReceiptSheet({
   shareLabel,
   shareNote,
   paidShares,
+  loyaltyClaimCode,
+  loyaltyClaimValuePaise,
 }: ThermalReceiptSheetProps) {
   const showPartialRows =
     !shareLabel &&
@@ -420,6 +424,24 @@ export function ThermalReceiptSheet({
                   Scan for full bill
                 </span>
               </div>
+              {loyaltyClaimCode ? (
+                <div
+                  data-testid="receipt-loyalty-claim-qr"
+                  className="mt-1 flex w-full flex-col items-center gap-1 rounded-lg border border-dashed border-[#8B5E3C] bg-[#FAF3E6] p-2.5 text-center"
+                >
+                  <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#5C3D26]">
+                    Earn Loyalty Code: {loyaltyClaimCode}
+                  </span>
+                  {loyaltyClaimValuePaise ? (
+                    <span className="text-[10px] font-semibold text-[#15803D]">
+                      Valid {formatINR(loyaltyClaimValuePaise)} off next visit
+                    </span>
+                  ) : null}
+                  <div className="rounded bg-white p-1.5 border border-[#E4D8C3]">
+                    <QRCodeSVG value={loyaltyClaimCode} size={84} level="M" />
+                  </div>
+                </div>
+              ) : null}
             </div>
           </article>
 

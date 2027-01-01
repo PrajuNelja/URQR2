@@ -745,7 +745,7 @@ export function ReceiptPage({
         <main
           id="main-content"
           tabIndex={-1}
-          className="urqr-print-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain bg-[var(--urqr-bg)]"
+          className="urqr-print-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain bg-[var(--urqr-bg)] [&>*]:shrink-0"
         >
           <div className="urqr-print-backdrop bg-gradient-to-b from-[#744D30] via-[#5C3D26] to-[#F5EEE0] px-4 pb-2 pt-0.5">
 
@@ -917,6 +917,8 @@ export function ReceiptPage({
                 shareLabel={effectiveShareLabel}
                 shareNote={effectiveShareNote}
                 paidShares={effectivePaidSharesSummary}
+                loyaltyClaimCode={order?.loyaltyClaimCode}
+                loyaltyClaimValuePaise={order?.loyaltyClaimValuePaise}
               />
             </>
           )}
