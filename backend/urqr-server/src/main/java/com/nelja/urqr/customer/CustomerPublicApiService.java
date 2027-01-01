@@ -1,5 +1,6 @@
 package com.nelja.urqr.customer;
 
+import com.nelja.urqr.common.access.ChairBillMembership;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -61,12 +62,14 @@ public class CustomerPublicApiService {
     private final ObjectMapper objectMapper;
     private final PublicMenuCacheService publicMenus;
     private final com.nelja.urqr.common.access.HotelEntitlementService entitlements;
+    private final com.nelja.urqr.common.access.InventoryOrderLifecycle inventory;
 
     @Autowired
     public CustomerPublicApiService(JdbcTemplate jdbc, HotelRepository hotels, HotelRlsContext rls,
             BusinessIdGenerator ids, PublicTableTokenService tokens, ObjectMapper objectMapper,
             PublicMenuCacheService publicMenus, PublicChairTokenService chairTokens,
-            com.nelja.urqr.common.access.HotelEntitlementService entitlements) {
+            com.nelja.urqr.common.access.HotelEntitlementService entitlements,
+            com.nelja.urqr.common.access.InventoryOrderLifecycle inventory) {
         this.jdbc = jdbc;
         this.hotels = hotels;
         this.rls = rls;
@@ -76,6 +79,14 @@ public class CustomerPublicApiService {
         this.objectMapper = objectMapper;
         this.publicMenus = publicMenus;
         this.entitlements = entitlements;
+        this.inventory = inventory;
+    }
+
+    public CustomerPublicApiService(JdbcTemplate jdbc, HotelRepository hotels, HotelRlsContext rls,
+            BusinessIdGenerator ids, PublicTableTokenService tokens, ObjectMapper objectMapper,
+            PublicMenuCacheService publicMenus, PublicChairTokenService chairTokens,
+            com.nelja.urqr.common.access.HotelEntitlementService entitlements) {
+        this(jdbc, hotels, rls, ids, tokens, objectMapper, publicMenus, chairTokens, entitlements, null);
     }
 
     public CustomerPublicApiService(JdbcTemplate jdbc, HotelRepository hotels, HotelRlsContext rls,
@@ -108,7 +119,9 @@ public class CustomerPublicApiService {
         if (chairTokens == null) {
             throw new IllegalStateException("Chair QR service is not configured");
         }
-        PublicChairTokenService.ResolvedChair chair = chairTokens.resolveChair(chairCode, qrSecret);
+        PublicChairTokenService.ResolvedChair chair = qrSecret == null || qrSecret.isBlank()
+                ? chairTokens.resolveSession(chairCode, chairSessionToken)
+                : chairTokens.resolveChair(chairCode, qrSecret);
         requireCustomerModule(chair.hotelId());
         verifyChairSessionAccess(chair.hotelId(), chair.chairId(), chairSessionToken);
         if (!hasChairSessionLock(chair.hotelId(), chair.chairId())
@@ -148,16 +161,38 @@ public class CustomerPublicApiService {
     }
 
     private ActiveChairOrdersResponse loadActiveChairOrderSummaries(String hotelId, String chairId, String chairCode) {
+        List<String> activeBillGroups = jdbc.query("""
+                SELECT bill_group.id
+                  FROM chair_bill_group_member member
+                  JOIN chair_bill_group bill_group
+                    ON bill_group.hotel_id = member.hotel_id AND bill_group.id = member.bill_group_id
+                 WHERE member.hotel_id = ? AND member.chair_id = ?
+                   AND member.active = TRUE AND bill_group.status = 'OPEN'
+                 ORDER BY bill_group.created_at DESC
+                 LIMIT 1
+                """, (rs, rowNum) -> rs.getString("id"), hotelId, chairId);
+        List<String> chairIds = activeBillGroups.isEmpty()
+                ? List.of(chairId)
+                : jdbc.query("""
+                        SELECT chair_id FROM chair_bill_group_member
+                         WHERE hotel_id = ? AND bill_group_id = ? AND active = TRUE
+                         ORDER BY chair_id
+                        """, (rs, rowNum) -> rs.getString("chair_id"), hotelId, activeBillGroups.getFirst());
+        if (chairIds.isEmpty()) chairIds = List.of(chairId);
+        String chairPlaceholders = String.join(",", java.util.Collections.nCopies(chairIds.size(), "?"));
+        List<Object> queryArgs = new ArrayList<>();
+        queryArgs.add(hotelId);
+        queryArgs.addAll(chairIds);
         List<ChairActiveOrderRow> rows = jdbc.query("""
                 SELECT o.id, o.order_number, o.order_source, o.status, o.kitchen_status,
-                       o.payment_status, o.created_at, o.tracking_token_hash
+                       o.payment_status, o.created_at, o.tracking_token_hash, o.idempotency_key_hash
                   FROM pos_order o
-                 WHERE o.hotel_id = ? AND o.chair_id = ?
+                 WHERE o.hotel_id = ? AND o.chair_id IN (%s)
                    AND o.status <> 'CANCELLED'
                    AND o.vacated_at IS NULL
                    AND o.order_source IN ('QR_CUSTOMER', 'WAITER', 'POS')
                  ORDER BY o.created_at ASC, o.id ASC
-                """, (rs, rowNum) -> new ChairActiveOrderRow(
+                """.formatted(chairPlaceholders), (rs, rowNum) -> new ChairActiveOrderRow(
                 rs.getString("id"),
                 rs.getString("order_number"),
                 rs.getString("order_source"),
@@ -165,13 +200,20 @@ public class CustomerPublicApiService {
                 rs.getString("kitchen_status"),
                 rs.getString("payment_status"),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getString("tracking_token_hash")),
-                hotelId, chairId);
+                rs.getString("tracking_token_hash"),
+                rs.getString("idempotency_key_hash")), queryArgs.toArray());
 
         List<ActiveChairOrderSummary> result = new ArrayList<>(rows.size());
         for (ChairActiveOrderRow row : rows) {
             String trackingToken = null;
-            if (!"QR_CUSTOMER".equals(row.orderSource())) {
+            if ("QR_CUSTOMER".equals(row.orderSource()) && row.idempotencyKeyHash() != null) {
+                String candidate = tokens.issueTrackingToken(hotelId, row.orderId(),
+                        row.createdAt().truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
+                        row.idempotencyKeyHash());
+                if (tokens.matchesTrackingTokenHash(candidate, row.trackingTokenHash())) {
+                    trackingToken = candidate;
+                }
+            } else if (!"QR_CUSTOMER".equals(row.orderSource())) {
                 trackingToken = ensureWaiterOrderTrackingToken(hotelId, row);
             }
             result.add(new ActiveChairOrderSummary(
@@ -216,7 +258,9 @@ public class CustomerPublicApiService {
     @Transactional(readOnly = true)
     public ChairMenuResponse chairMenu(String chairCode, String qrSecret, String chairSessionToken) {
         if (chairTokens == null) throw new IllegalStateException("Public chair ordering is not configured");
-        PublicChairTokenService.ResolvedChair chair = chairTokens.resolveChair(chairCode, qrSecret);
+        PublicChairTokenService.ResolvedChair chair = qrSecret == null || qrSecret.isBlank()
+                ? chairTokens.resolveSession(chairCode, chairSessionToken)
+                : chairTokens.resolveChair(chairCode, qrSecret);
         requireCustomerModule(chair.hotelId());
         verifyChairSessionAccess(chair.hotelId(), chair.chairId(), chairSessionToken);
         PublicMenuCacheService.MenuSnapshot menu = publicMenus.forHotel(chair.hotelId());
@@ -231,7 +275,7 @@ public class CustomerPublicApiService {
         validateCreateRequest(idempotencyKey, request);
         PublicTableTokenService.ResolvedTable table = tokens.resolveTable(hotelCode, tableCode, qrToken);
         return createOrderFor(table.hotelId(), table.tableId(), null, null, table.tableCode(),
-                idempotencyKey, request, null);
+                idempotencyKey, request, null, false);
     }
 
     @Transactional
@@ -245,14 +289,16 @@ public class CustomerPublicApiService {
             String idempotencyKey, CreateOrderRequest request, String chairSessionToken) {
         validateCreateRequest(idempotencyKey, request);
         if (chairTokens == null) throw new IllegalStateException("Public chair ordering is not configured");
-        PublicChairTokenService.ResolvedChair chair = chairTokens.resolveChair(chairCode, qrSecret);
+        PublicChairTokenService.ResolvedChair chair = qrSecret == null || qrSecret.isBlank()
+                ? chairTokens.resolveSession(chairCode, chairSessionToken)
+                : chairTokens.resolveChair(chairCode, qrSecret);
         return createOrderFor(chair.hotelId(), null, chair.chairId(), chair.chairCode(),
-                null, idempotencyKey, request, chairSessionToken);
+                null, idempotencyKey, request, chairSessionToken, qrSecret == null || qrSecret.isBlank());
     }
 
     private OrderCreatedResponse createOrderFor(String hotelId, String tableId, String chairId,
             String chairCode, String tableCode, String idempotencyKey, CreateOrderRequest request,
-            String chairSessionToken) {
+            String chairSessionToken, boolean sessionOnly) {
         requireCustomerModule(hotelId);
         Hotel hotel = activeHotel(hotelId);
         rls.bindHotel(hotel.getId());
@@ -262,7 +308,7 @@ public class CustomerPublicApiService {
         }
         String issuedChairSessionToken = chairId == null
                 ? null
-                : acquireOrVerifyChairSessionLock(hotel.getId(), chairId, chairSessionToken);
+                : acquireOrVerifyChairSessionLock(hotel.getId(), chairId, chairSessionToken, sessionOnly);
         String keyHash = sha256(idempotencyKey.trim());
         String requestHash = hashRequest(request);
 
@@ -339,6 +385,17 @@ public class CustomerPublicApiService {
                     "Another order with this Idempotency-Key is being processed", exception);
         }
 
+        if (chairId != null) {
+            String serviceSessionId = ensureChairServiceSession(hotel.getId(), chairId);
+            jdbc.update("UPDATE pos_order SET service_session_id = ? WHERE hotel_id = ? AND id = ?",
+                    serviceSessionId, hotel.getId(), orderId);
+            for (String peerId : ChairBillMembership.attachAndFindPeers(jdbc, hotel.getId(), chairId, orderId)) {
+                enqueue(hotel.getId(), peerId, "CUSTOMER_ORDER_STATUS_CHANGED",
+                        Map.of("orderId", peerId, "itemsUpdated", true, "updatedAt", createdAt.toString()));
+            }
+        }
+        ensureCustomerOrderCourses(hotel.getId(), orderId, request.items(), createdAt);
+
         List<Map<String, Object>> eventItems = lines.stream().map(line -> {
             Map<String, Object> eventItem = new LinkedHashMap<>();
             eventItem.put("menuItemId", line.item().id());
@@ -360,15 +417,26 @@ public class CustomerPublicApiService {
         kitchenPayload.put("createdAt", createdAt.toString());
         if (tableCode != null) kitchenPayload.put("tableCode", tableCode);
         if (chairCode != null) kitchenPayload.put("chairCode", chairCode);
-        kitchenPayload.put("items", eventItems);
-        enqueue(hotel.getId(), orderId, "KITCHEN_ORDER_CREATED", kitchenPayload);
+        List<Map<String, Object>> initiallyFiredItems = new ArrayList<>();
+        boolean stagedCourses = request.items().stream().anyMatch(item -> item.courseNumber() != null);
+        if (!stagedCourses) {
+            initiallyFiredItems.addAll(eventItems);
+        }
+        if (!initiallyFiredItems.isEmpty()) {
+            kitchenPayload.put("courseNumber", 1);
+            kitchenPayload.put("items", initiallyFiredItems);
+            enqueue(hotel.getId(), orderId, "KITCHEN_ORDER_CREATED", kitchenPayload);
+        }
         enqueue(hotel.getId(), orderId, "CUSTOMER_ORDER_CREATED", Map.of("orderId", orderId,
                 "orderNumber", orderNumber, "status", "QUEUED", "kitchenStatus", "QUEUED",
                 "subtotalPaise", toPaise(subtotal), "taxPaise", toPaise(taxTotal),
                 "totalPaise", toPaise(grandTotal), "createdAt", createdAt.toString(),
                 "chairCode", chairCode == null ? "" : chairCode));
 
-        for (CalculatedLine line : lines) insertOrderLine(orderId, hotel.getId(), line);
+        for (int lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
+            insertOrderLine(orderId, hotel.getId(), lines.get(lineIndex), request.items().get(lineIndex).courseNumber());
+        }
+        if (inventory != null) inventory.reserveOrder(hotel.getId(), orderId, null);
         return new OrderCreatedResponse(orderId, orderNumber, trackingToken, "QUEUED",
                 toPaise(subtotal), toPaise(taxTotal), toPaise(grandTotal), createdAt, chairCode,
                 issuedChairSessionToken);
@@ -390,9 +458,12 @@ public class CustomerPublicApiService {
                 SELECT order_item.id AS id, order_item.menu_item_id, order_item.name_snapshot,
                        order_item.price_snapshot, order_item.quantity, order_item.customer_note,
                        order_item.kitchen_status, order_item.kitchen_updated_at,
+                       order_item.course_number, course.state AS course_state, course.fired_at AS course_fired_at,
                        order_item.line_total, order_item.addons::text AS addons,
                        tax_cgst, tax_sgst, tax_vat, discount_amount, menu.image_url AS image_url
                   FROM order_item
+                  JOIN order_course course ON course.hotel_id = order_item.hotel_id
+                       AND course.order_id = order_item.order_id AND course.course_number = order_item.course_number
                   LEFT JOIN menu_item menu
                     ON menu.hotel_id = order_item.hotel_id AND menu.id = order_item.menu_item_id
                  WHERE order_item.hotel_id = ? AND order_item.order_id = ?
@@ -417,7 +488,9 @@ public class CustomerPublicApiService {
                             rs.getTimestamp("kitchen_updated_at") == null
                                     ? null : rs.getTimestamp("kitchen_updated_at").toInstant(),
                             preTaxTotalPaise, lineDiscountPaise, lineCgstPaise, lineSgstPaise, lineVatPaise,
-                            rs.getString("image_url")),
+                            rs.getString("image_url"), rs.getInt("course_number"), rs.getString("course_state"),
+                            rs.getTimestamp("course_fired_at") == null ? null
+                                    : rs.getTimestamp("course_fired_at").toInstant()),
                     cgst, sgst, vat, discount);
         }, hotelId, orderId);
         List<OrderItemResponse> items = new ArrayList<>(rows.size());
@@ -433,10 +506,17 @@ public class CustomerPublicApiService {
             vatTotal = vatTotal.add(r.vat());
             discountTotal = discountTotal.add(r.discount());
         }
+        boolean hasHeldCourse = items.stream().anyMatch(item -> !"CANCELLED".equals(item.kitchenStatus())
+                && "HELD".equals(item.courseState()));
+        boolean releasedItemsAreServed = items.stream()
+                .filter(item -> !"CANCELLED".equals(item.kitchenStatus()))
+                .filter(item -> !"HELD".equals(item.courseState()))
+                .allMatch(item -> "SERVED".equals(item.kitchenStatus()));
+        String customerStatus = hasHeldCourse && releasedItemsAreServed ? "WAITING_FOR_COURSE" : status;
         Hotel hotel = activeHotel(hotelId);
         Map<String, Object> receiptDetails = hotel.getReceiptDetails();
         OrderFeedbackRow feedback = loadOrderFeedback(hotelId, orderId);
-        return new OrderStatusResponse(order.id(), order.orderNumber(), status, status, items,
+        return new OrderStatusResponse(order.id(), order.orderNumber(), customerStatus, status, items,
                 toPaise(order.subtotal()), toPaise(order.taxTotal()), toPaise(order.total()),
                 order.createdAt(), order.updatedAt(), hotel.getName(),
                 order.tableCode(), order.tableLabel(),
@@ -493,7 +573,8 @@ public class CustomerPublicApiService {
         parameters.add(hotelId);
         parameters.addAll(itemIds);
         List<MenuItem> rows = jdbc.query("""
-                SELECT i.id, i.category_id, i.name, i.price, i.available, i.discount_percent,
+                SELECT i.id, i.category_id, i.name, i.price,
+                       (i.available AND i.inventory_available) AS available, i.discount_percent,
                        i.cgst_rate, i.sgst_rate, i.vat_rate
                   FROM menu_item i
                   JOIN menu_category c ON c.hotel_id = i.hotel_id AND c.id = i.category_id
@@ -518,7 +599,8 @@ public class CustomerPublicApiService {
         parameters.addAll(itemIds);
         Map<String, List<ConfiguredAddon>> byItem = new HashMap<>();
         jdbc.query("""
-                SELECT menu_item_id, id, name, price_delta, active, available
+                SELECT menu_item_id, id, name, price_delta, active,
+                       (available AND inventory_available) AS available
                   FROM menu_item_addon
                  WHERE hotel_id = ? AND menu_item_id IN (%s)
                  ORDER BY menu_item_id, active DESC, available DESC, sort_order, id
@@ -615,18 +697,18 @@ public class CustomerPublicApiService {
         return rows.stream().findFirst().orElseThrow(CustomerPublicApiService::notFound);
     }
 
-    private void insertOrderLine(String orderId, String hotelId, CalculatedLine line) {
+    private void insertOrderLine(String orderId, String hotelId, CalculatedLine line, Integer courseNumber) {
         try {
             String orderItemId = ids.nextOrderItemId(orderId);
             jdbc.update("""
                     INSERT INTO order_item
                       (id, hotel_id, order_id, menu_item_id, name_snapshot, price_snapshot, quantity,
-                       discount_amount, tax_cgst, tax_sgst, tax_vat, line_total, created_at,
+                       discount_amount, tax_cgst, tax_sgst, tax_vat, line_total, course_number, created_at,
                        customer_note, addons)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, clock_timestamp(), ?, ?::jsonb)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, clock_timestamp(), ?, ?::jsonb)
                     """, orderItemId, hotelId, orderId, line.item().id(), line.item().name(),
                     line.item().price(), line.quantity(), line.discount(), line.cgst(), line.sgst(), line.vat(),
-                    line.total(), clean(line.notes()), objectMapper.writeValueAsString(
+                    line.total(), courseNumber == null ? 1 : courseNumber, clean(line.notes()), objectMapper.writeValueAsString(
                             line.addons() == null ? List.of() : line.addons()));
             for (AddonSelection addon : line.addonSelections()) {
                 jdbc.update("""
@@ -639,6 +721,42 @@ public class CustomerPublicApiService {
             }
         } catch (JsonProcessingException exception) {
             throw new IllegalArgumentException("Customer order add-ons could not be serialized", exception);
+        }
+    }
+
+    private String ensureChairServiceSession(String hotelId, String chairId) {
+        List<String> sessions = jdbc.query("""
+                SELECT id FROM service_session
+                 WHERE hotel_id = ? AND chair_id = ? AND state = 'ACTIVE'
+                 FOR UPDATE
+                """, (rs, row) -> rs.getString(1), hotelId, chairId);
+        if (!sessions.isEmpty()) return sessions.getFirst();
+        String sessionId = UUID.randomUUID().toString();
+        jdbc.update("""
+                INSERT INTO service_session(id,hotel_id,chair_id,opened_by)
+                VALUES (?,?,?,NULL) ON CONFLICT DO NOTHING
+                """, sessionId, hotelId, chairId);
+        return jdbc.query("""
+                SELECT id FROM service_session
+                 WHERE hotel_id = ? AND chair_id = ? AND state = 'ACTIVE'
+                """, (rs, row) -> rs.getString(1), hotelId, chairId).stream()
+                .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Could not open the chair service session"));
+    }
+
+
+    private void ensureCustomerOrderCourses(String hotelId, String orderId, List<OrderLineRequest> requestItems,
+            Instant createdAt) {
+        boolean staged = requestItems.stream().anyMatch(item -> item.courseNumber() != null);
+        java.util.Set<Integer> courses = new java.util.TreeSet<>();
+        for (OrderLineRequest item : requestItems) courses.add(item.courseNumber() == null ? 1 : item.courseNumber());
+        for (Integer course : courses) {
+            String state = staged ? "HELD" : "FIRED";
+            jdbc.update("""
+                    INSERT INTO order_course(id,hotel_id,order_id,course_number,label,state,fired_at)
+                    VALUES (?,?,?,?,?,?,?) ON CONFLICT (hotel_id,order_id,course_number) DO NOTHING
+                    """, "CRS-" + orderId + "-" + course, hotelId, orderId, course, "Course " + course,
+                    state, "FIRED".equals(state) ? Timestamp.from(createdAt) : null);
         }
     }
 
@@ -694,6 +812,7 @@ public class CustomerPublicApiService {
         for (OrderLineRequest item : request.items()) {
             if (item == null || item.menuItemId() == null || item.menuItemId().isBlank()
                     || item.menuItemId().length() > 96 || item.quantity() < 1 || item.quantity() > 999
+                    || item.courseNumber() != null && (item.courseNumber() < 1 || item.courseNumber() > 20)
                     || item.notes() != null && item.notes().length() > 500
                     || item.addons() != null && item.addons().size() > 20
                     || item.addons() != null && item.addons().stream()
@@ -782,7 +901,8 @@ public class CustomerPublicApiService {
     public record ActiveChairOrdersResponse(String hotelCode, String chairCode,
             List<ActiveChairOrderSummary> orders) { }
     private record ChairActiveOrderRow(String orderId, String orderNumber, String orderSource, String status,
-            String kitchenStatus, String paymentStatus, Instant createdAt, String trackingTokenHash) { }
+            String kitchenStatus, String paymentStatus, Instant createdAt, String trackingTokenHash,
+            String idempotencyKeyHash) { }
 
     public record MenuResponse(String hotelName, String hotelCode, String tableCode, String tableLabel,
             List<CategoryResponse> categories, List<MenuItemResponse> items, String chairCode)
@@ -806,7 +926,8 @@ public class CustomerPublicApiService {
         }
     }
 
-    private String acquireOrVerifyChairSessionLock(String hotelId, String chairId, String chairSessionToken) {
+    private String acquireOrVerifyChairSessionLock(String hotelId, String chairId, String chairSessionToken,
+            boolean sessionOnly) {
         rls.bindHotel(hotelId);
         List<String> hashes = jdbc.query("""
                 SELECT active_session_token_hash FROM dining_chair
@@ -824,6 +945,7 @@ public class CustomerPublicApiService {
             }
             return chairSessionToken.trim();
         }
+        if (sessionOnly) throw notFound(); // Checkout or another transfer won the chair lock.
         String newSessionToken = newChairSessionToken();
         int updated = jdbc.update("""
                 UPDATE dining_chair
@@ -900,7 +1022,12 @@ public class CustomerPublicApiService {
             @NotBlank @Size(max = 96) @Pattern(regexp = "[A-Za-z0-9_-]+") String menuItemId,
             @Min(1) @Max(999) int quantity,
             @Size(max = 500) String notes,
-            @Size(max = 20) List<@NotBlank @Size(max = 80) String> addons) { }
+            @Size(max = 20) List<@NotBlank @Size(max = 80) String> addons,
+            @Min(1) @Max(20) Integer courseNumber) {
+        public OrderLineRequest(String menuItemId, int quantity, String notes, List<String> addons) {
+            this(menuItemId, quantity, notes, addons, null);
+        }
+    }
     public record OrderCreatedResponse(String orderId, String orderNumber, String trackingToken,
             String kitchenStatus, long subtotalPaise, long taxPaise, long totalPaise, Instant createdAt,
             String chairCode, String chairSessionToken) {
@@ -920,24 +1047,25 @@ public class CustomerPublicApiService {
     public record OrderItemResponse(String id, String menuItemId, String name, int quantity,
             long unitPricePaise, long lineTotalPaise, String notes, List<String> addons, String kitchenStatus,
             Instant kitchenUpdatedAt, Long preTaxTotalPaise, Long discountPaise, Long cgstPaise,
-            Long sgstPaise, Long vatPaise, String imageUrl) {
+            Long sgstPaise, Long vatPaise, String imageUrl, int courseNumber, String courseState,
+            Instant courseFiredAt) {
         public OrderItemResponse(String id, String menuItemId, String name, int quantity,
                 long unitPricePaise, long lineTotalPaise, String notes, List<String> addons) {
             this(id, menuItemId, name, quantity, unitPricePaise, lineTotalPaise, notes, addons,
-                    "QUEUED", null, null, null, null, null, null, null);
+                    "QUEUED", null, null, null, null, null, null, null, 1, "FIRED", null);
         }
 
         public OrderItemResponse(String id, String menuItemId, String name, int quantity,
                 long unitPricePaise, long lineTotalPaise, String notes, List<String> addons, String kitchenStatus) {
             this(id, menuItemId, name, quantity, unitPricePaise, lineTotalPaise, notes, addons,
-                    kitchenStatus, null, null, null, null, null, null, null);
+                    kitchenStatus, null, null, null, null, null, null, null, 1, "FIRED", null);
         }
 
         public OrderItemResponse(String id, String menuItemId, String name, int quantity,
                 long unitPricePaise, long lineTotalPaise, String notes, List<String> addons, String kitchenStatus,
                 Instant kitchenUpdatedAt) {
             this(id, menuItemId, name, quantity, unitPricePaise, lineTotalPaise, notes, addons,
-                    kitchenStatus, kitchenUpdatedAt, null, null, null, null, null, null);
+                    kitchenStatus, kitchenUpdatedAt, null, null, null, null, null, null, 1, "FIRED", null);
         }
     }
     public record OrderStatusResponse(String orderId, String orderNumber, String status, String kitchenStatus,
