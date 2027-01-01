@@ -69,6 +69,16 @@ public class Order {
     private String customerName;
     @Column(name = "customer_phone", length = 32)
     private String customerPhone;
+    @Column(name = "guest_locale", nullable = false, length = 16)
+    private String guestLocale = "en";
+    @Column(name = "allergy_alert", nullable = false)
+    private boolean allergyAlert = false;
+    @Column(name = "allergy_note", length = 500)
+    private String allergyNote;
+    @Column(name = "loyalty_applied_paise", nullable = false)
+    private long loyaltyAppliedPaise = 0L;
+    @Column(name = "loyalty_wallet_id", length = 96)
+    private String loyaltyWalletId;
     @Column(name = "kitchen_status", nullable = false, length = 20)
     private String kitchenStatus = "QUEUED";
     @Transient
@@ -134,6 +144,7 @@ public class Order {
     public String getCustomerName() { return customerName; }
     public void setCustomerName(String customerName) { this.customerName = customerName; }
     public String getCustomerPhone() { return customerPhone; }
+    public void setCustomerPhone(String customerPhone) { this.customerPhone = customerPhone; }
     public String getKitchenStatus() { return kitchenStatus; }
     public String getCancelReason() { return cancelReason; }
     public Instant getCancelledAt() { return cancelledAt; }
@@ -195,6 +206,24 @@ public class Order {
     }
 
     void setOrderSource(String orderSource) { this.orderSource = orderSource; }
+
+    public String getGuestLocale() { return guestLocale; }
+    public void setGuestLocale(String guestLocale) {
+        this.guestLocale = guestLocale == null || guestLocale.isBlank() ? "en" : guestLocale.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+    public boolean isAllergyAlert() { return allergyAlert; }
+    public String getAllergyNote() { return allergyNote; }
+    public void setAllergyDetails(boolean allergyAlert, String allergyNote) {
+        String cleanNote = allergyNote == null || allergyNote.isBlank() ? null : allergyNote.trim();
+        this.allergyAlert = allergyAlert || cleanNote != null;
+        this.allergyNote = cleanNote;
+    }
+    public long getLoyaltyAppliedPaise() { return loyaltyAppliedPaise; }
+    public String getLoyaltyWalletId() { return loyaltyWalletId; }
+    public void setLoyaltyApplied(long loyaltyAppliedPaise, String loyaltyWalletId) {
+        this.loyaltyAppliedPaise = Math.max(0L, loyaltyAppliedPaise);
+        this.loyaltyWalletId = loyaltyWalletId;
+    }
 
     public void complete() {
         if (status != OrderStatus.OPEN) throw new IllegalStateException("Only open orders can be completed");

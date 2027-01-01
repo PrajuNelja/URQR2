@@ -54,6 +54,10 @@ public class OrderItem {
     private Instant cancelledAt;
     @Column(name = "customer_note", length = 500)
     private String customerNote;
+    @Column(name = "spice_level", length = 16)
+    private String spiceLevel;
+    @Column(name = "localized_name_snapshot", length = 160)
+    private String localizedNameSnapshot;
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "addons", nullable = false, columnDefinition = "jsonb")
     private List<String> addons = List.of();
@@ -115,6 +119,14 @@ public class OrderItem {
     public String getCancelReason() { return cancelReason; }
     public Instant getCancelledAt() { return cancelledAt; }
     public String getCustomerNote() { return customerNote; }
+    public String getSpiceLevel() { return spiceLevel; }
+    public void setSpiceLevel(String spiceLevel) {
+        this.spiceLevel = spiceLevel == null || spiceLevel.isBlank() ? null : spiceLevel.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+    public String getLocalizedNameSnapshot() { return localizedNameSnapshot; }
+    public void setLocalizedNameSnapshot(String localizedNameSnapshot) {
+        this.localizedNameSnapshot = localizedNameSnapshot == null || localizedNameSnapshot.isBlank() ? null : localizedNameSnapshot.trim();
+    }
     public List<String> getAddons() { return addons; }
 
     public void setKitchenProgress(String status, Instant updatedAt) {
