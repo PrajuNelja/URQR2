@@ -36,6 +36,7 @@ import {
   type PublicOrderItemExtended,
 } from "../lib/customerApi";
 import { formatINR } from "../lib/money";
+import { fetchPublicLoyaltyPolicy } from "../lib/loyaltyApi";
 import { subscribeToPublicOrder } from "../lib/publicRealtimeClient";
 import { customerQueryKeys } from "../lib/queryClient";
 import {
@@ -44,6 +45,7 @@ import {
   type SelfPayDraft,
 } from "../lib/selfPayContext";
 import { CHAIR_ROUTE_SENTINEL, useSessionStore } from "../stores/sessionStore";
+import { CheckoutGuestLoyaltyCard } from "./LoyaltyAndGuestPanel";
 import { ThermalReceiptSheet } from "./ThermalReceiptSheet";
 
 export interface ChairSplitBillPanelProps {
@@ -102,6 +104,11 @@ export function ChairSplitBillPanel({
   const [customRupeesInput, setCustomRupeesInput] = useState("");
   const [loyaltyRupeesInput, setLoyaltyRupeesInput] = useState("");
   const [showLoyaltyBox, setShowLoyaltyBox] = useState(false);
+  const [friendName, setFriendName] = useState("");
+  const [friendPhone, setFriendPhone] = useState("");
+  const [friendWalletId, setFriendWalletId] = useState<string | undefined>();
+  const [friendOtpChallengeId, setFriendOtpChallengeId] = useState<string | undefined>();
+  const [friendAnonToken, setFriendAnonToken] = useState<string | undefined>();
   const [selectedMethod, setSelectedMethod] = useState<SplitPayMethod>(
     selfCheckoutEnabled ? "UPI" : "CASH",
   );
@@ -116,6 +123,18 @@ export function ChairSplitBillPanel({
   const [pendingKeySeed, setPendingKeySeed] = useState(() => createIdempotencyKey());
 
   const queryKey = customerQueryKeys.splitBill(chairCode, orderId, splitJoinToken);
+
+  const loyaltyPolicyQuery = useQuery({
+    queryKey: ["customer", "split-loyalty-policy", chairCode, qrToken ?? ""],
+    queryFn: () => fetchPublicLoyaltyPolicy({ chairCode, t: qrToken }),
+    enabled: Boolean(chairCode),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const friendPolicyMode =
+    loyaltyPolicyQuery.data?.detailsMode ?? "OPTIONAL_DETAILS";
+  const friendPolicyLoyaltyEnabled =
+    loyaltyPolicyQuery.data?.loyaltyEnabled ?? true;
 
   const {
     data: splitState,
@@ -292,6 +311,11 @@ export function ChairSplitBillPanel({
           totalShares: activeMode === "EQUAL" ? effectiveSharesCount : undefined,
           customAmountPaise: !opts.payAllRemaining && activeMode === "CUSTOM" ? customAmountPaise : undefined,
           loyaltyAppliedPaise: !opts.payAllRemaining && loyaltyPaise > 0 ? loyaltyPaise : undefined,
+          ...(friendWalletId ? { loyaltyWalletId: friendWalletId } : {}),
+          ...(friendOtpChallengeId ? { otpChallengeId: friendOtpChallengeId } : {}),
+          ...(friendName.trim() ? { customerName: friendName.trim() } : {}),
+          ...(friendPhone.trim() ? { customerPhone: friendPhone.trim() } : {}),
+          ...(friendAnonToken ? { anonymousToken: friendAnonToken } : {}),
           payAllRemaining: Boolean(opts.payAllRemaining),
           acknowledgeHeldItems: splitState.heldItemCount > 0 ? ackHeldItems : true,
           units: unitsPayload,
@@ -893,34 +917,44 @@ export function ChairSplitBillPanel({
             </div>
           ) : null}
 
-          {/* Optional Payer Loyalty Deduction (Scenarios 1.11, 1.21) */}
+          {/* Private Per-Friend Details & Post-Tax Loyalty Redemption (Scenarios 1.11, 1.21, 5.16–5.18) */}
           <div className="flex flex-col gap-1.5 border-t border-dashed border-[var(--urqr-border)] pt-2">
-            <button
-              type="button"
-              onClick={() => setShowLoyaltyBox((v) => !v)}
-              className="inline-flex cursor-pointer items-center gap-1 self-start text-[11px] font-semibold text-[var(--urqr-primary)]"
-            >
-              <Sparkles className="h-3 w-3" />
-              <span>{showLoyaltyBox ? "Hide loyalty credit" : "Apply loyalty credit to my share"}</span>
-            </button>
-            {showLoyaltyBox ? (
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="0.01"
-                  value={loyaltyRupeesInput}
-                  onChange={(e) => setLoyaltyRupeesInput(e.target.value)}
-                  placeholder="₹ credit on your share"
-                  className="h-9 flex-1 rounded-[10px] border border-[var(--urqr-border)] bg-white px-2.5 font-mono text-xs font-bold"
-                />
-                {loyaltyPaise > 0 ? (
-                  <span className="text-[11px] font-semibold text-emerald-700">
-                    -{formatINR(loyaltyPaise)}
-                  </span>
-                ) : null}
-              </div>
+            {friendPolicyMode !== "REQUIRED_DETAILS" ? (
+              <button
+                type="button"
+                onClick={() => setShowLoyaltyBox((v) => !v)}
+                className="inline-flex cursor-pointer items-center gap-1 self-start text-[11px] font-semibold text-[var(--urqr-primary)]"
+              >
+                <Sparkles className="h-3 w-3" />
+                <span>
+                  {showLoyaltyBox
+                    ? "Hide personal details & loyalty rewards"
+                    : "Apply personal loyalty points / WhatsApp receipt (private to you)"}
+                </span>
+              </button>
+            ) : null}
+            {showLoyaltyBox || (friendPolicyLoyaltyEnabled && friendPolicyMode === "REQUIRED_DETAILS") ? (
+              <CheckoutGuestLoyaltyCard
+                scope={{ chairCode, t: qrToken }}
+                loyaltyEnabled={friendPolicyLoyaltyEnabled}
+                detailsMode={friendPolicyMode}
+                customerName={friendName}
+                customerPhone={friendPhone}
+                maxRedeemBillPaise={grossSelectedPaise}
+                pointsRedeemEnabled={friendPolicyLoyaltyEnabled}
+                onCustomerDetailsChange={(next) => {
+                  if (next.customerName !== undefined) setFriendName(next.customerName);
+                  if (next.customerPhone !== undefined) setFriendPhone(next.customerPhone);
+                }}
+                onRedeemSelectionChange={(sel) => {
+                  if (sel.walletId !== undefined) setFriendWalletId(sel.walletId);
+                  if (sel.otpChallengeId !== undefined) setFriendOtpChallengeId(sel.otpChallengeId);
+                  if (sel.anonymousToken !== undefined) setFriendAnonToken(sel.anonymousToken);
+                  if (sel.discountPaise !== undefined) {
+                    setLoyaltyRupeesInput((sel.discountPaise / 100).toFixed(2));
+                  }
+                }}
+              />
             ) : null}
           </div>
 
