@@ -32,6 +32,7 @@ export interface CustomerCartItem {
   veg: boolean;
   quantity: number;
   notes?: string;
+  spiceLevel?: string;
   addons?: string[];
 }
 
@@ -53,6 +54,7 @@ export interface AddCartItemOptions {
   notes?: string;
   addons?: string[];
   addonPricePaise?: number;
+  spiceLevel?: string;
   comboSelections?: Record<string, string>;
   comboUpgradePaise?: number;
   comboSummaryLabels?: string[];
@@ -64,6 +66,8 @@ interface CartState {
   appliedCoupon: PublicCouponSummary | null;
   customerName: string;
   customerPhone: string;
+  allergyAlert: boolean;
+  allergyNote: string;
   syncTableContext: (hotelCode: string, tableCode: string) => boolean;
   addItem: (item: PublicMenuItem, options?: AddCartItemOptions) => void;
   syncMenuItemImages: (items: Pick<PublicMenuItem, "id" | "imageUrl">[]) => void;
@@ -85,10 +89,16 @@ interface CartState {
   setCustomerDetails: (details: {
     customerName?: string;
     customerPhone?: string;
+    allergyAlert?: boolean;
+    allergyNote?: string;
   }) => void;
   getItemQuantity: (menuItemId: string) => number;
   getTotals: () => CartTotals;
-  toOrderPayload: () => CreatePublicOrderRequest;
+  toOrderPayload: (extras?: {
+    guestLocale?: string;
+    loyaltyWalletId?: string;
+    anonymousToken?: string;
+  }) => CreatePublicOrderRequest;
   clearCart: () => void;
 }
 
@@ -224,18 +234,21 @@ export function buildCartLineKey(
   notes?: string,
   addons?: string[],
   comboSelections?: Record<string, string>,
+  spiceLevel?: string,
 ): string {
   const normalizedNotes = normalizeNotes(notes) ?? "";
   const normalizedAddons = normalizeAddons(addons)?.join("|") ?? "";
+  const normalizedSpice = spiceLevel?.trim().toUpperCase() ?? "";
   const normalizedCombo = comboSelections
     ? Object.entries(comboSelections)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([k, v]) => `${k}=${v}`)
         .join("&")
     : "";
+  const spicePart = normalizedSpice ? `::${normalizedSpice}` : "";
   return normalizedCombo
-    ? `${menuItemId}::${normalizedNotes}::${normalizedAddons}::${normalizedCombo}`
-    : `${menuItemId}::${normalizedNotes}::${normalizedAddons}`;
+    ? `${menuItemId}::${normalizedNotes}::${normalizedAddons}::${normalizedCombo}${spicePart}`
+    : `${menuItemId}::${normalizedNotes}::${normalizedAddons}${spicePart}`;
 }
 
 export function computeCartLineBreakdown(
@@ -392,6 +405,8 @@ export const useCartStore = create<CartState>()(
       appliedCoupon: null,
       customerName: "",
       customerPhone: "",
+      allergyAlert: false,
+      allergyNote: "",
 
       syncTableContext: (hotelCode, tableCode) => {
         const nextKey = `${hotelCode.trim()}:${tableCode.trim()}`;
@@ -444,6 +459,7 @@ export const useCartStore = create<CartState>()(
               : addonDeltaPaise;
           const combo = buildComboFields(item, options);
           const promo = resolvePromoFields(item);
+          const spiceLevel = options?.spiceLevel?.trim().toUpperCase() || undefined;
           const effectiveBasePaise = promo.expectedUnitPricePaise;
           const unitPricePaise =
             effectiveBasePaise + addonPricePaise + combo.comboUpgradePaise;
@@ -452,6 +468,7 @@ export const useCartStore = create<CartState>()(
             notes,
             addons,
             combo.comboSelections,
+            spiceLevel,
           );
           const existing = state.items.find((entry) => entry.lineKey === lineKey);
 
@@ -465,10 +482,12 @@ export const useCartStore = create<CartState>()(
                 entry.lineKey === lineKey
                   ? {
                       ...entry,
+                      name: item.name,
                       unitPricePaise,
                       ...promo,
                       addonPricePaise,
                       ...combo,
+                      ...(spiceLevel ? { spiceLevel } : {}),
                       quantity: nextQty,
                     }
                   : entry,
@@ -488,6 +507,7 @@ export const useCartStore = create<CartState>()(
                 ...promo,
                 addonPricePaise,
                 ...combo,
+                ...(spiceLevel ? { spiceLevel } : {}),
                 cgstRate: item.cgstRate,
                 sgstRate: item.sgstRate,
                 veg: item.veg,
@@ -779,12 +799,16 @@ export const useCartStore = create<CartState>()(
           };
         }),
 
-      setCustomerDetails: ({ customerName, customerPhone }) =>
+      setCustomerDetails: ({ customerName, customerPhone, allergyAlert, allergyNote }) =>
         set((state) => ({
           customerName:
             customerName !== undefined ? customerName : state.customerName,
           customerPhone:
             customerPhone !== undefined ? customerPhone : state.customerPhone,
+          allergyAlert:
+            allergyAlert !== undefined ? allergyAlert : state.allergyAlert,
+          allergyNote:
+            allergyNote !== undefined ? allergyNote : state.allergyNote,
         })),
 
       getItemQuantity: (menuItemId) =>
@@ -796,10 +820,11 @@ export const useCartStore = create<CartState>()(
 
       getTotals: () => computeCartTotals(get().items, get().appliedCoupon),
 
-      toOrderPayload: () => {
-        const { items, appliedCoupon, customerName, customerPhone } = get();
+      toOrderPayload: (extras) => {
+        const { items, appliedCoupon, customerName, customerPhone, allergyAlert, allergyNote } = get();
         const trimmedName = customerName.trim();
         const trimmedPhone = customerPhone.trim();
+        const trimmedAllergyNote = allergyNote.trim();
         const totals = computeCartTotals(items, appliedCoupon);
         const includeCoupon =
           appliedCoupon !== null && totals.couponDiscountPaise > 0;
@@ -809,6 +834,7 @@ export const useCartStore = create<CartState>()(
             menuItemId: entry.menuItemId,
             quantity: entry.quantity,
             ...(entry.notes ? { notes: entry.notes } : {}),
+            ...(entry.spiceLevel ? { spiceLevel: entry.spiceLevel } : {}),
             ...(entry.addons && entry.addons.length > 0
               ? { addons: entry.addons }
               : {}),
@@ -823,10 +849,15 @@ export const useCartStore = create<CartState>()(
           ...(includeCoupon ? { couponCode: appliedCoupon.code } : {}),
           ...(trimmedName ? { customerName: trimmedName } : {}),
           ...(trimmedPhone ? { customerPhone: trimmedPhone } : {}),
+          ...(allergyAlert ? { allergyAlert: true } : {}),
+          ...(allergyAlert && trimmedAllergyNote ? { allergyNote: trimmedAllergyNote } : {}),
+          ...(extras?.guestLocale ? { guestLocale: extras.guestLocale } : {}),
+          ...(extras?.loyaltyWalletId ? { loyaltyWalletId: extras.loyaltyWalletId } : {}),
+          ...(extras?.anonymousToken ? { anonymousToken: extras.anonymousToken } : {}),
         });
       },
 
-      clearCart: () => set({ items: [], appliedCoupon: null }),
+      clearCart: () => set({ items: [], appliedCoupon: null, allergyAlert: false, allergyNote: "" }),
     }),
     {
       name: "urqr_customer_cart",

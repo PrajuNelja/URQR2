@@ -92,7 +92,7 @@ export function MobileShell({
       <main
         id="main-content"
         tabIndex={-1}
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-3 py-3 pb-6"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-3 py-3 pb-6 [&>*]:shrink-0"
       >
         {children}
       </main>

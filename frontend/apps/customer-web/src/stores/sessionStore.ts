@@ -65,6 +65,16 @@ interface SessionState {
   pendingBillBatches: Record<string, string[]>;
   settledBillBatches: Record<string, string[]>;
   chairSessionTokens: Record<string, string>;
+  guestLocale: string;
+  anonymousLoyaltyToken: string | null;
+  loyaltyPasskeyCredentialId: string | null;
+  loyaltyWalletId: string | null;
+  setGuestLocale: (locale: string) => void;
+  setLoyaltyDeviceSession: (params: {
+    walletId?: string | null;
+    anonymousToken?: string | null;
+    credentialId?: string | null;
+  }) => void;
   setCustomerName: (name: string) => void;
   setPaymentSelection: (
     method: "CASH" | "UPI" | "CARD",
@@ -170,6 +180,26 @@ export const useSessionStore = create<SessionState>()(
       pendingBillBatches: {},
       settledBillBatches: {},
       chairSessionTokens: {},
+      guestLocale: "en",
+      anonymousLoyaltyToken: null,
+      loyaltyPasskeyCredentialId: null,
+      loyaltyWalletId: null,
+
+      setGuestLocale: (locale) => {
+        const clean = locale.trim().toLowerCase() || "en";
+        if (typeof document !== "undefined") {
+          document.documentElement.lang = clean;
+        }
+        set({ guestLocale: clean });
+      },
+
+      setLoyaltyDeviceSession: ({ walletId, anonymousToken, credentialId }) => {
+        set(() => ({
+          ...(walletId !== undefined ? { loyaltyWalletId: walletId } : {}),
+          ...(anonymousToken !== undefined ? { anonymousLoyaltyToken: anonymousToken } : {}),
+          ...(credentialId !== undefined ? { loyaltyPasskeyCredentialId: credentialId } : {}),
+        }));
+      },
 
       setCustomerName: (name) => {
         const trimmed = name.trim();
@@ -505,6 +535,10 @@ export const useSessionStore = create<SessionState>()(
         settledBillBatches: state.settledBillBatches,
         orderFeedbacks: state.orderFeedbacks,
         chairSessionTokens: state.chairSessionTokens,
+        guestLocale: state.guestLocale,
+        anonymousLoyaltyToken: state.anonymousLoyaltyToken,
+        loyaltyPasskeyCredentialId: state.loyaltyPasskeyCredentialId,
+        loyaltyWalletId: state.loyaltyWalletId,
       }),
     },
   ),
