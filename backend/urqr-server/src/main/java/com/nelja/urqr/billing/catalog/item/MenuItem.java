@@ -1,5 +1,13 @@
 package com.nelja.urqr.billing.catalog.item;
-import jakarta.persistence.*; import java.math.BigDecimal; import com.nelja.urqr.billing.catalog.category.MenuCategory;
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import com.nelja.urqr.billing.catalog.category.MenuCategory;
 @Entity @Table(name="menu_item",uniqueConstraints=@UniqueConstraint(name="uk_item_hotel_id",columnNames={"hotel_id","id"}),indexes={@Index(name="ix_item_hotel_available",columnList="hotel_id,available"),@Index(name="ix_item_hotel_category",columnList="hotel_id,category_id")})
 public class MenuItem {
  @Id @Column(length=96)
@@ -21,6 +29,12 @@ public class MenuItem {
  @Column(name="image_url",length=2048) private String imageUrl;
  @Column(name="is_vegetarian",nullable=false) private boolean vegetarian;
  @Column(name="dietary_type",length=16) private String dietaryType;
+ @JdbcTypeCode(SqlTypes.JSON)
+ @Column(name="allergens",nullable=false,columnDefinition="jsonb") private List<String> allergens=List.of();
+ @Column(name="spice_level",nullable=false,length=16) private String spiceLevel="NONE";
+ @Column(name="spice_required",nullable=false) private boolean spiceRequired=false;
+ @JdbcTypeCode(SqlTypes.JSON)
+ @Column(name="translations",nullable=false,columnDefinition="jsonb") private Map<String,Map<String,String>> translations=new HashMap<>();
  @ManyToOne(fetch=FetchType.LAZY) @JoinColumns({@JoinColumn(name="hotel_id",referencedColumnName="hotel_id",insertable=false,updatable=false),@JoinColumn(name="category_id",referencedColumnName="id",insertable=false,updatable=false)}) private MenuCategory category;
  protected MenuItem(){} public MenuItem(String id,String h,String c,String n,BigDecimal p){this.id=id;hotelId=h;categoryId=c;update(c,n,p);}
  public String getId(){return id;} public String getHotelId(){return hotelId;} public String getCategoryId(){return categoryId;} public String getCategoryName(){return category==null?null:category.getName();} public String getName(){return name;} public BigDecimal getPrice(){return price;} public boolean isAvailable(){return available&&active;}
@@ -45,9 +59,22 @@ public class MenuItem {
  public void setDietaryType(String dietaryType){
   if(dietaryType==null||dietaryType.isBlank()){this.dietaryType="ALL";return;}
   String normalized=dietaryType.trim().toUpperCase(java.util.Locale.ROOT).replace('-','_');
-  if(!java.util.Set.of("ALL","VEG","NON_VEG").contains(normalized))throw new IllegalArgumentException("Unsupported dietary type");
+  if(!java.util.Set.of("ALL","VEG","EGG","NON_VEG","JAIN").contains(normalized))throw new IllegalArgumentException("Unsupported dietary type");
   this.dietaryType=normalized;
  }
+ public List<String> getAllergens(){return allergens==null?List.of():allergens;}
+ public void setAllergens(List<String> allergens){this.allergens=allergens==null?List.of():List.copyOf(allergens);}
+ public String getSpiceLevel(){return spiceLevel==null||spiceLevel.isBlank()?"NONE":spiceLevel;}
+ public void setSpiceLevel(String spiceLevel){
+  if(spiceLevel==null||spiceLevel.isBlank()){this.spiceLevel="NONE";return;}
+  String normalized=spiceLevel.trim().toUpperCase(java.util.Locale.ROOT);
+  if(!java.util.Set.of("NONE","MILD","MEDIUM","SPICY").contains(normalized))throw new IllegalArgumentException("Unsupported spice level");
+  this.spiceLevel=normalized;
+ }
+ public boolean isSpiceRequired(){return spiceRequired;}
+ public void setSpiceRequired(boolean spiceRequired){this.spiceRequired=spiceRequired;}
+ public Map<String,Map<String,String>> getTranslations(){return translations==null?Map.of():Collections.unmodifiableMap(translations);}
+ public void setTranslations(Map<String,Map<String,String>> translations){this.translations=translations==null?new HashMap<>():new HashMap<>(translations);}
  public void setKitchenStation(String station){
   String normalized=station==null||station.isBlank()?"ALL":com.nelja.urqr.common.access.HotelKitchenStationService.normalizeCode(station);
   if(!com.nelja.urqr.common.access.HotelKitchenStationService.STATION_CODE_PATTERN.matcher(normalized).matches())throw new IllegalArgumentException("Unsupported kitchen station");

@@ -1,6 +1,7 @@
 package com.nelja.urqr.billing.catalog.item;
 
 import com.nelja.urqr.auth.security.HotelRlsContext;
+import com.nelja.urqr.common.access.MenuLocalizationService;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,11 +24,19 @@ public class MenuItemAddonService {
     private final JdbcTemplate jdbc;
     private final MenuItemRepository items;
     private final HotelRlsContext rls;
+    private final MenuLocalizationService localization;
 
     public MenuItemAddonService(JdbcTemplate jdbc, MenuItemRepository items, HotelRlsContext rls) {
+        this(jdbc, items, rls, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public MenuItemAddonService(JdbcTemplate jdbc, MenuItemRepository items, HotelRlsContext rls,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) MenuLocalizationService localization) {
         this.jdbc = jdbc;
         this.items = items;
         this.rls = rls;
+        this.localization = localization;
     }
 
     @Transactional(readOnly = true)
@@ -42,7 +51,8 @@ public class MenuItemAddonService {
         rls.bindHotel(hotelId);
         Map<String, List<AddonOptionDto>> grouped = new HashMap<>();
         jdbc.query("""
-                SELECT menu_item_id, id, name, price_delta, available, sort_order
+                SELECT menu_item_id, id, name, price_delta, available, sort_order,
+                       allergens::text AS allergens_json, translations::text AS translations_json
                   FROM menu_item_addon
                  WHERE hotel_id = ? AND active = TRUE
                  ORDER BY sort_order, name, id
@@ -53,7 +63,9 @@ public class MenuItemAddonService {
                     rs.getString("name"),
                     rs.getBigDecimal("price_delta"),
                     rs.getBoolean("available"),
-                    rs.getInt("sort_order"));
+                    rs.getInt("sort_order"),
+                    parseAllergens(rs.getString("allergens_json")),
+                    parseTranslations(rs.getString("translations_json")));
             grouped.computeIfAbsent(menuItemId, ignored -> new ArrayList<>()).add(dto);
         }, hotelId);
         return grouped;
@@ -99,8 +111,20 @@ public class MenuItemAddonService {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An add-on ID may appear only once");
                 }
             }
+            List<String> optionAllergens;
+            Map<String, Map<String, String>> optionTranslations;
+            try {
+                optionAllergens = localization != null
+                        ? localization.normalizeAllergens(request.allergens())
+                        : (request.allergens() == null ? List.of() : List.copyOf(request.allergens()));
+                optionTranslations = localization != null
+                        ? localization.normalizeTranslations(request.translations())
+                        : (request.translations() == null ? Map.of() : Map.copyOf(request.translations()));
+            } catch (IllegalArgumentException invalidMeta) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalidMeta.getMessage(), invalidMeta);
+            }
             normalized.add(new NormalizedOption(optionId, name, price(request), available(request),
-                    sortOrder(request, index)));
+                    sortOrder(request, index), optionAllergens, optionTranslations));
         }
 
         if (!ids.isEmpty()) {
@@ -121,20 +145,24 @@ public class MenuItemAddonService {
         jdbc.update("UPDATE menu_item_addon SET active = FALSE WHERE hotel_id = ? AND menu_item_id = ? AND active = TRUE",
                 hotelId, itemId);
         for (NormalizedOption option : normalized) {
+            String allergensJson = toAllergensJson(option.allergens());
+            String translationsJson = toTranslationsJson(option.translations());
             if (option.id() == null) {
                 jdbc.update("""
                         INSERT INTO menu_item_addon
-                            (id, hotel_id, menu_item_id, name, price_delta, available, active, sort_order)
-                        VALUES (?, ?, ?, ?, ?, ?, TRUE, ?)
+                            (id, hotel_id, menu_item_id, name, price_delta, available, active, sort_order,
+                             allergens, translations)
+                        VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, CAST(? AS jsonb), CAST(? AS jsonb))
                         """, UUID.randomUUID(), hotelId, itemId, option.name(), option.priceDelta(),
-                        option.available(), option.sortOrder());
+                        option.available(), option.sortOrder(), allergensJson, translationsJson);
             } else {
                 jdbc.update("""
                         UPDATE menu_item_addon
-                           SET name = ?, price_delta = ?, available = ?, sort_order = ?, active = TRUE
+                           SET name = ?, price_delta = ?, available = ?, sort_order = ?, active = TRUE,
+                               allergens = CAST(? AS jsonb), translations = CAST(? AS jsonb)
                          WHERE id = ? AND hotel_id = ? AND menu_item_id = ? AND active = FALSE
                         """, option.name(), option.priceDelta(), option.available(), option.sortOrder(),
-                        option.id(), hotelId, itemId);
+                        allergensJson, translationsJson, option.id(), hotelId, itemId);
             }
         }
         return readActiveOptions(hotelId, itemId);
@@ -142,13 +170,31 @@ public class MenuItemAddonService {
 
     private List<AddonOptionDto> readActiveOptions(String hotelId, String itemId) {
         return jdbc.query("""
-                SELECT id, name, price_delta, available, sort_order
+                SELECT id, name, price_delta, available, sort_order,
+                       allergens::text AS allergens_json, translations::text AS translations_json
                   FROM menu_item_addon
                  WHERE hotel_id = ? AND menu_item_id = ? AND active = TRUE
                  ORDER BY sort_order, name, id
                 """, (rs, row) -> new AddonOptionDto(rs.getObject("id", UUID.class).toString(),
                 rs.getString("name"), rs.getBigDecimal("price_delta"), rs.getBoolean("available"),
-                rs.getInt("sort_order")), hotelId, itemId);
+                rs.getInt("sort_order"), parseAllergens(rs.getString("allergens_json")),
+                parseTranslations(rs.getString("translations_json"))), hotelId, itemId);
+    }
+
+    private List<String> parseAllergens(String json) {
+        return localization != null ? localization.parseAllergensJson(json) : List.of();
+    }
+
+    private Map<String, Map<String, String>> parseTranslations(String json) {
+        return localization != null ? localization.parseTranslationsJson(json) : Map.of();
+    }
+
+    private String toAllergensJson(List<String> allergens) {
+        return localization != null ? localization.toAllergensJson(allergens) : "[]";
+    }
+
+    private String toTranslationsJson(Map<String, Map<String, String>> translations) {
+        return localization != null ? localization.toTranslationsJson(translations) : "{}";
     }
 
     private void requireItem(String hotelId, String itemId) {
@@ -170,11 +216,21 @@ public class MenuItemAddonService {
     }
 
     public record AddonOptionRequest(String id, String name, BigDecimal priceDelta,
-            Boolean available, Integer sortOrder) { }
+            Boolean available, Integer sortOrder, List<String> allergens,
+            Map<String, Map<String, String>> translations) {
+        public AddonOptionRequest(String id, String name, BigDecimal priceDelta, Boolean available, Integer sortOrder) {
+            this(id, name, priceDelta, available, sortOrder, null, null);
+        }
+    }
 
     public record AddonOptionDto(String id, String name, BigDecimal priceDelta,
-            boolean available, int sortOrder) { }
+            boolean available, int sortOrder, List<String> allergens,
+            Map<String, Map<String, String>> translations) {
+        public AddonOptionDto(String id, String name, BigDecimal priceDelta, boolean available, int sortOrder) {
+            this(id, name, priceDelta, available, sortOrder, List.of(), Map.of());
+        }
+    }
 
     private record NormalizedOption(UUID id, String name, BigDecimal priceDelta, boolean available,
-            int sortOrder) { }
+            int sortOrder, List<String> allergens, Map<String, Map<String, String>> translations) { }
 }
