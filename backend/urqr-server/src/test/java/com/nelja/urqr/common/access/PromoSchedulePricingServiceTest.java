@@ -8,8 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.nelja.urqr.auth.hotel.Hotel;
-import com.nelja.urqr.auth.hotel.HotelRepository;
 import com.nelja.urqr.common.access.PromoSchedulePricingService.CatalogItemInput;
 import com.nelja.urqr.common.access.PromoSchedulePricingService.ComboBundleRule;
 import com.nelja.urqr.common.access.PromoSchedulePricingService.ComboChoiceGroup;
@@ -30,7 +28,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -43,7 +40,6 @@ class PromoSchedulePricingServiceTest {
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
 
-    private HotelRepository hotels;
     private PromoSchedulePricingService service;
     private Map<String, Object> receiptDetails;
 
@@ -58,14 +54,11 @@ class PromoSchedulePricingServiceTest {
 
     @BeforeEach
     void setUp() {
-        hotels = mock(HotelRepository.class);
-        service = new PromoSchedulePricingService(hotels, mock(JdbcTemplate.class), null);
         receiptDetails = new LinkedHashMap<>();
-        Hotel hotel = mock(Hotel.class);
-        when(hotel.getId()).thenReturn(HOTEL_ID);
-        when(hotel.getTimezone()).thenReturn("Asia/Kolkata");
-        when(hotel.getReceiptDetails()).thenAnswer(inv -> receiptDetails);
-        when(hotels.findById(HOTEL_ID)).thenReturn(Optional.of(hotel));
+        service = new PromoSchedulePricingService(
+                id -> HOTEL_ID.equals(id) ? new PromoSchedulePricingService.HotelRuleRow("Asia/Kolkata", receiptDetails) : null,
+                mock(JdbcTemplate.class),
+                null);
     }
 
     @Test

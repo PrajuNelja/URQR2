@@ -362,9 +362,11 @@ class ChairSplitBillIntegrationTest {
         assertTrue(c3PartialState.path("splitEnabled").asBoolean());
 
         // ₹0 share test with full loyalty covering 2000p custom share -> settles ZERO without gateway!
+        String zeroWalletId = seedAnonymousLoyaltyWallet(hotelId, suffix, 500L);
         JsonNode zeroShare = postJson(base, "/api/v1/public/c/" + chair3.code() + "/split-bill/shares?t=" + chair3.secret(),
                 null, "c3zero-" + suffix, Map.of("X-Chair-Session", c3Session),
-                Map.of("splitMode", "CUSTOM", "method", "UPI", "customAmountPaise", 2000, "loyaltyAppliedPaise", 2000), 201);
+                Map.of("splitMode", "CUSTOM", "method", "UPI", "customAmountPaise", 2000,
+                        "loyaltyAppliedPaise", 2000, "loyaltyWalletId", zeroWalletId), 201);
         assertEquals("ZERO", zeroShare.path("method").asText());
         assertEquals("CAPTURED", zeroShare.path("status").asText());
         assertEquals(0L, zeroShare.path("amountPaise").asLong());
@@ -462,6 +464,22 @@ class ChairSplitBillIntegrationTest {
             ps.setString(1, hotelId);
             assertEquals(1, ps.executeUpdate());
         }
+    }
+
+    private String seedAnonymousLoyaltyWallet(String hotelId, String suffix, long pointsBalance) throws Exception {
+        String walletId = "lw_split_" + suffix;
+        try (var conn = DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+             PreparedStatement ps = conn.prepareStatement("""
+                     INSERT INTO loyalty_wallet (id, hotel_id, wallet_type, public_reward_key, points_balance, locked_points)
+                     VALUES (?, ?, 'ANONYMOUS', ?, ?, 0)
+                     """)) {
+            ps.setString(1, walletId);
+            ps.setString(2, hotelId);
+            ps.setString(3, "URQR-SPL-" + suffix.toUpperCase(java.util.Locale.ROOT));
+            ps.setLong(4, pointsBalance);
+            assertEquals(1, ps.executeUpdate());
+        }
+        return walletId;
     }
 
     private void assertLateOverpayRecorded(String hotelId, String intentId) throws Exception {
