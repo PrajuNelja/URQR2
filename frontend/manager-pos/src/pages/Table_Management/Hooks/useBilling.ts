@@ -77,6 +77,10 @@ export interface BillingOrderContext {
   orderType?: "DINE_IN" | "TAKEAWAY";
   tableCode?: string;
   chairCode?: string;
+  customerName?: string;
+  customerPhone?: string;
+  allergyAlert?: boolean;
+  allergyNote?: string;
 }
 
 export const useBilling = () => {
@@ -1138,6 +1142,16 @@ export const useBilling = () => {
               : {}),
             ...(orderContext.chairCode
               ? { chairCode: orderContext.chairCode }
+              : {}),
+            ...(orderContext.customerName?.trim()
+              ? { customerName: orderContext.customerName.trim() }
+              : {}),
+            ...(orderContext.customerPhone?.trim()
+              ? { customerPhone: orderContext.customerPhone.trim() }
+              : {}),
+            ...(orderContext.allergyAlert ? { allergyAlert: true } : {}),
+            ...(orderContext.allergyNote?.trim()
+              ? { allergyNote: orderContext.allergyNote.trim() }
               : {}),
           } as OrderPayload)
         : basePayload;

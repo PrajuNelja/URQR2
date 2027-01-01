@@ -14,10 +14,12 @@ export interface MenuCategoryDto {
   id: string;
   name: string;
   active: boolean;
+  translations?: Record<string, Record<string, string>>;
 }
 
 export interface CategoryInput {
   name: string;
+  translations?: Record<string, Record<string, string>>;
 }
 
 export interface MenuItemAddonDto {
@@ -26,6 +28,8 @@ export interface MenuItemAddonDto {
   priceDelta: number;
   available: boolean;
   sortOrder: number;
+  allergens?: string[];
+  translations?: Record<string, Record<string, string>>;
 }
 
 export interface MenuItemAddonInput {
@@ -34,7 +38,11 @@ export interface MenuItemAddonInput {
   priceDelta: number;
   available: boolean;
   sortOrder: number;
+  allergens?: string[];
+  translations?: Record<string, Record<string, string>>;
 }
+
+export type BackendDietaryType = "ALL" | "VEG" | "EGG" | "NON_VEG" | "JAIN";
 
 export interface MenuItemDto {
   id: string;
@@ -49,9 +57,13 @@ export interface MenuItemDto {
   vatRate?: number;
   imageUrl?: string | null;
   vegetarian?: boolean;
-  dietaryType?: "ALL" | "VEG" | "NON_VEG";
+  dietaryType?: BackendDietaryType;
   kitchenStation?: string;
   prepTimeMinutes?: number | null;
+  allergens?: string[];
+  spiceLevel?: "NONE" | "MILD" | "MEDIUM" | "SPICY" | string;
+  spiceRequired?: boolean;
+  translations?: Record<string, Record<string, string>>;
   addons?: MenuItemAddonDto[];
   promo?: PublicItemPromoEvaluation | null;
 }
@@ -65,9 +77,13 @@ export interface MenuItemInput {
   sgstRate?: number;
   vatRate?: number;
   imageUrl?: string;
-  dietaryType?: "ALL" | "VEG" | "NON_VEG";
+  dietaryType?: BackendDietaryType;
   kitchenStation?: string;
   prepTimeMinutes?: number;
+  allergens?: string[];
+  spiceLevel?: string;
+  spiceRequired?: boolean;
+  translations?: Record<string, Record<string, string>>;
 }
 
 export class CatalogApiError extends Error {
@@ -178,14 +194,20 @@ export const fetchCategories = (activeOnly = true, token?: string) =>
 export const createCategory = (input: CategoryInput, token?: string) =>
   requestJson<MenuCategoryDto>("/api/v1/menu/categories", {
     method: "POST",
-    body: { name: input.name.trim() },
+    body: {
+      name: input.name.trim(),
+      ...(input.translations ? { translations: input.translations } : {}),
+    },
     token,
   });
 
 export const updateCategory = (id: string, input: CategoryInput, token?: string) =>
   requestJson<MenuCategoryDto>(`/api/v1/menu/categories/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    body: { name: input.name.trim() },
+    body: {
+      name: input.name.trim(),
+      ...(input.translations ? { translations: input.translations } : {}),
+    },
     token,
   });
 

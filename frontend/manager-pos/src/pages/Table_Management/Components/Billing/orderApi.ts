@@ -25,6 +25,10 @@ export interface OrderPayload {
   chairCode?: string;
   orderType?: "DINE_IN" | "TAKEAWAY";
   couponCode?: string;
+  customerName?: string;
+  customerPhone?: string;
+  allergyAlert?: boolean;
+  allergyNote?: string;
 }
 
 // ==========================================
