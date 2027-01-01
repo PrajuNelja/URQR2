@@ -28,6 +28,12 @@ export interface Dish extends ProductItem {
 
   // Feature 3 live promo/combo/schedule evaluation
   promo?: PublicItemPromoEvaluation | null;
+
+  // Feature 4 multilingual, allergen & spice metadata
+  allergens?: string[];
+  spiceLevel?: string | null;
+  spiceRequired?: boolean;
+  translations?: Record<string, Record<string, string>>;
 }
 
 export interface CartItem {
