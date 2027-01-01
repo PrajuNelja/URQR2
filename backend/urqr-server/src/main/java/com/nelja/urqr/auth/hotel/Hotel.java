@@ -47,6 +47,9 @@ public class Hotel {
     @Column(name = "receipt_details", columnDefinition = "jsonb")
     private Map<String, Object> receiptDetails = new HashMap<>();
 
+    @Column(name = "loyalty_customer_details_mode", nullable = false, length = 32)
+    private String loyaltyCustomerDetailsMode = "OPTIONAL_DETAILS";
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -109,6 +112,13 @@ public class Hotel {
     public Map<String, Object> getReceiptDetails() {
         return receiptDetails == null ? Map.of()
                 : Collections.unmodifiableMap(new HashMap<>(receiptDetails));
+    }
+    public String getLoyaltyCustomerDetailsMode() {
+        return loyaltyCustomerDetailsMode == null || loyaltyCustomerDetailsMode.isBlank()
+                ? "OPTIONAL_DETAILS" : loyaltyCustomerDetailsMode;
+    }
+    public void setLoyaltyCustomerDetailsMode(String mode) {
+        this.loyaltyCustomerDetailsMode = com.nelja.urqr.common.access.LoyaltyAndWhatsAppService.normalizeDetailsMode(mode);
     }
     public Instant getCreatedAt() { return createdAt; }
 }

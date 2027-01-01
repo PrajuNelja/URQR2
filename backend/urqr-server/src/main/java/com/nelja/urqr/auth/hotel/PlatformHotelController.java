@@ -67,16 +67,18 @@ public class PlatformHotelController {
     private final BusinessIdGenerator businessIds;
     private final JdbcTemplate jdbc;
     private final HotelEntitlementService entitlements;
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.nelja.urqr.common.access.LiveOrderEtaService liveOrderEta;
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private org.springframework.context.ApplicationEventPublisher events;
+    private final com.nelja.urqr.common.access.LiveOrderEtaService liveOrderEta;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @org.springframework.beans.factory.annotation.Autowired
     public PlatformHotelController(HotelRepository hotels, RoleRepository roles, StaffUserRepository users,
             PasswordEncoder encoder, AuditService audit, RedisAuthStateService authState,
             HotelRlsContext rlsContext, BusinessIdGenerator businessIds, JdbcTemplate jdbc,
-            HotelEntitlementService entitlements) {
+            HotelEntitlementService entitlements,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            com.nelja.urqr.common.access.LiveOrderEtaService liveOrderEta,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            org.springframework.context.ApplicationEventPublisher events) {
         this.hotels = hotels;
         this.roles = roles;
         this.users = users;
@@ -87,12 +89,21 @@ public class PlatformHotelController {
         this.businessIds = businessIds;
         this.jdbc = jdbc;
         this.entitlements = entitlements;
+        this.liveOrderEta = liveOrderEta;
+        this.events = events;
+    }
+
+    public PlatformHotelController(HotelRepository hotels, RoleRepository roles, StaffUserRepository users,
+            PasswordEncoder encoder, AuditService audit, RedisAuthStateService authState,
+            HotelRlsContext rlsContext, BusinessIdGenerator businessIds, JdbcTemplate jdbc,
+            HotelEntitlementService entitlements) {
+        this(hotels, roles, users, encoder, audit, authState, rlsContext, businessIds, jdbc, entitlements, null, null);
     }
 
     public PlatformHotelController(HotelRepository hotels, RoleRepository roles, StaffUserRepository users,
             PasswordEncoder encoder, AuditService audit, RedisAuthStateService authState,
             HotelRlsContext rlsContext, BusinessIdGenerator businessIds, JdbcTemplate jdbc) {
-        this(hotels, roles, users, encoder, audit, authState, rlsContext, businessIds, jdbc, null);
+        this(hotels, roles, users, encoder, audit, authState, rlsContext, businessIds, jdbc, null, null, null);
     }
 
     @PostMapping
@@ -159,7 +170,9 @@ public class PlatformHotelController {
         int boundedPage = Math.max(page, 0);
         int boundedSize = Math.max(1, Math.min(size, 100));
         PageRequest pageable = PageRequest.of(boundedPage, boundedSize, Sort.by(Sort.Direction.DESC, "createdAt"));
-        Page<Hotel> result = hotels.searchHotels(normalizedSearch, normalizedStatus, pageable);
+        Page<Hotel> result = (normalizedSearch.isEmpty() && normalizedStatus.isEmpty())
+                ? hotels.findAll(pageable)
+                : hotels.searchHotels(normalizedSearch, normalizedStatus, pageable);
         List<Hotel> records = result.getContent();
         if (records.isEmpty()) return new PageImpl<>(List.of(), pageable, result.getTotalElements());
 
@@ -210,9 +223,14 @@ public class PlatformHotelController {
                     etaTimingMode = "STATION_WISE";
                 }
             }
+            boolean multilingualEnabled = !(details.get("multilingualEnabled") instanceof Boolean b) || b;
+            boolean loyaltyEnabled = !(details.get("loyaltyEnabled") instanceof Boolean b) || b;
+            boolean whatsappReceiptsEnabled = !(details.get("whatsappReceiptsEnabled") instanceof Boolean b) || b;
+            String detailsMode = hotel.getLoyaltyCustomerDetailsMode();
             return new HotelSummary(hotel.getId(), hotel.getName(), hotel.getCurrencyCode(), hotel.getTimezone(),
                     hotel.getStatus(), hotel.getCreatedAt(), hotelCounts.activeChairs(), hotelCounts.todayOrders(),
-                    liveEtaEnabled, etaTimingMode);
+                    liveEtaEnabled, etaTimingMode, multilingualEnabled, loyaltyEnabled,
+                    whatsappReceiptsEnabled, detailsMode);
         }).toList();
         return new PageImpl<>(content, pageable, result.getTotalElements());
     }
@@ -379,6 +397,91 @@ public class PlatformHotelController {
                 "liveEtaEnabled=" + nextLiveEta + ";etaTimingMode=" + nextMode);
         return new HotelEtaPermissionState(hotelId, nextLiveEta, nextMode);
     }
+
+    @org.springframework.web.bind.annotation.PutMapping("/{hotelId}/feature-config")
+    @Transactional
+    @Operation(summary = "Platform Admin ONLY: configure Feature 4 multilingual & Feature 5 loyalty/WhatsApp/details mode")
+    public HotelFeatureConfigState updateFeatureConfig(
+            @PathVariable String hotelId,
+            @Valid @RequestBody FeatureConfigUpdateRequest request) {
+        rlsContext.allowPlatformAdministration();
+        Hotel hotel = hotels.findById(hotelId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Hotel not found"));
+        Map<String, Object> updated = new LinkedHashMap<>(hotel.getReceiptDetails());
+        if (request.multilingualEnabled() != null) {
+            updated.put("multilingualEnabled", request.multilingualEnabled());
+        }
+        if (request.loyaltyEnabled() != null) {
+            updated.put("loyaltyEnabled", request.loyaltyEnabled());
+        }
+        if (request.whatsappReceiptsEnabled() != null) {
+            updated.put("whatsappReceiptsEnabled", request.whatsappReceiptsEnabled());
+        }
+        if (request.loyaltyCustomerDetailsMode() != null && !request.loyaltyCustomerDetailsMode().isBlank()) {
+            try {
+                hotel.setLoyaltyCustomerDetailsMode(request.loyaltyCustomerDetailsMode());
+            } catch (IllegalArgumentException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+            }
+        }
+        if (request.loyaltyPointsPer100Inr() != null) {
+            updated.put("loyaltyPointsPer100Inr", request.loyaltyPointsPer100Inr());
+        }
+        if (request.loyaltyRedeemValuePaisePerPoint() != null) {
+            updated.put("loyaltyRedeemValuePaisePerPoint", request.loyaltyRedeemValuePaisePerPoint());
+        }
+        if (request.loyaltyMinRedeemPoints() != null) {
+            updated.put("loyaltyMinRedeemPoints", request.loyaltyMinRedeemPoints());
+        }
+        if (request.loyaltyMaxRedeemPercent() != null) {
+            updated.put("loyaltyMaxRedeemPercent", request.loyaltyMaxRedeemPercent());
+        }
+        if (request.loyaltyExpiryDays() != null) {
+            updated.put("loyaltyExpiryDays", request.loyaltyExpiryDays());
+        }
+        if (request.whatsappMonthlyLimit() != null) {
+            updated.put("whatsappMonthlyLimit", request.whatsappMonthlyLimit());
+        }
+        if (request.otpSmsEnabled() != null) {
+            updated.put("otpSmsEnabled", request.otpSmsEnabled());
+        }
+        if (request.otpWhatsappEnabled() != null) {
+            updated.put("otpWhatsappEnabled", request.otpWhatsappEnabled());
+        }
+        if (request.loyaltyChainShared() != null) {
+            updated.put("loyaltyChainShared", request.loyaltyChainShared());
+        }
+        hotel.updateReceiptSettings(updated);
+        hotels.save(hotel);
+        if (events != null) {
+            events.publishEvent(new com.nelja.urqr.common.realtime.HotelCatalogInvalidatedEvent(hotelId));
+        }
+        boolean multi = !(updated.get("multilingualEnabled") instanceof Boolean b) || b;
+        boolean loyalty = !(updated.get("loyaltyEnabled") instanceof Boolean b) || b;
+        boolean wa = !(updated.get("whatsappReceiptsEnabled") instanceof Boolean b) || b;
+        audit.recordSystem(hotelId, "PLATFORM_HOTEL_FEATURE_CONFIG_CHANGED", "Hotel", hotelId,
+                "multi=" + multi + ";loyalty=" + loyalty + ";wa=" + wa + ";mode=" + hotel.getLoyaltyCustomerDetailsMode());
+        return new HotelFeatureConfigState(
+                hotelId, multi, loyalty, wa, hotel.getLoyaltyCustomerDetailsMode());
+    }
+
+    public record HotelFeatureConfigState(String hotelId, boolean multilingualEnabled,
+            boolean loyaltyEnabled, boolean whatsappReceiptsEnabled, String loyaltyCustomerDetailsMode) { }
+
+    public record FeatureConfigUpdateRequest(
+            Boolean multilingualEnabled,
+            Boolean loyaltyEnabled,
+            Boolean whatsappReceiptsEnabled,
+            String loyaltyCustomerDetailsMode,
+            @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) Integer loyaltyPointsPer100Inr,
+            @jakarta.validation.constraints.Min(10) @jakarta.validation.constraints.Max(10000) Long loyaltyRedeemValuePaisePerPoint,
+            @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100000) Long loyaltyMinRedeemPoints,
+            @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) Integer loyaltyMaxRedeemPercent,
+            @jakarta.validation.constraints.Min(30) @jakarta.validation.constraints.Max(3650) Integer loyaltyExpiryDays,
+            @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(1000000) Integer whatsappMonthlyLimit,
+            Boolean otpSmsEnabled,
+            Boolean otpWhatsappEnabled,
+            Boolean loyaltyChainShared) { }
 
     public record HotelEtaPermissionState(String hotelId, boolean liveEtaEnabled, String etaTimingMode) { }
     public record EtaConfigUpdateRequest(Boolean liveEtaEnabled, String etaTimingMode) { }

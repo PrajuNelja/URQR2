@@ -33,20 +33,22 @@ public class HotelService {
     private final LiveOrderEtaService liveOrderEta;
     private final HotelKitchenStationService stationService;
     private final PromoSchedulePricingService promoPricing;
+    private final com.nelja.urqr.common.access.MenuLocalizationService localization;
+    private final com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService;
 
     public record HotelCatalogUpdatedEvent(String hotelId) { }
 
     public HotelService(HotelRepository hotels) {
-        this(hotels, "", null, null, null, null, null);
+        this(hotels, "", null, null, null, null, null, null, null);
     }
 
     public HotelService(HotelRepository hotels, String defaultUpiId) {
-        this(hotels, defaultUpiId, null, null, null, null, null);
+        this(hotels, defaultUpiId, null, null, null, null, null, null, null);
     }
 
     public HotelService(HotelRepository hotels, String defaultUpiId,
             JdbcTemplate jdbc, ApplicationEventPublisher events) {
-        this(hotels, defaultUpiId, jdbc, events, null, null, null);
+        this(hotels, defaultUpiId, jdbc, events, null, null, null, null, null);
     }
 
     @Autowired
@@ -54,7 +56,9 @@ public class HotelService {
             JdbcTemplate jdbc, ApplicationEventPublisher events,
             @Autowired(required = false) LiveOrderEtaService liveOrderEta,
             @Autowired(required = false) HotelKitchenStationService stationService,
-            @Autowired(required = false) PromoSchedulePricingService promoPricing) {
+            @Autowired(required = false) PromoSchedulePricingService promoPricing,
+            @Autowired(required = false) com.nelja.urqr.common.access.MenuLocalizationService localization,
+            @Autowired(required = false) com.nelja.urqr.common.access.LoyaltyAndWhatsAppService loyaltyService) {
         this.hotels = hotels;
         this.defaultUpiId = defaultUpiId;
         this.jdbc = jdbc;
@@ -62,13 +66,23 @@ public class HotelService {
         this.liveOrderEta = liveOrderEta;
         this.stationService = stationService;
         this.promoPricing = promoPricing;
+        this.localization = localization;
+        this.loyaltyService = loyaltyService;
+    }
+
+    public HotelService(HotelRepository hotels, String defaultUpiId,
+            JdbcTemplate jdbc, ApplicationEventPublisher events,
+            LiveOrderEtaService liveOrderEta,
+            HotelKitchenStationService stationService,
+            PromoSchedulePricingService promoPricing) {
+        this(hotels, defaultUpiId, jdbc, events, liveOrderEta, stationService, promoPricing, null, null);
     }
 
     public HotelService(HotelRepository hotels, String defaultUpiId,
             JdbcTemplate jdbc, ApplicationEventPublisher events,
             LiveOrderEtaService liveOrderEta,
             HotelKitchenStationService stationService) {
-        this(hotels, defaultUpiId, jdbc, events, liveOrderEta, stationService, null);
+        this(hotels, defaultUpiId, jdbc, events, liveOrderEta, stationService, null, null, null);
     }
 
     public HotelResponse getCurrentHotel(String authenticatedHotelId) {
@@ -101,11 +115,21 @@ public class HotelService {
                 ? promoPricing.extractConfig(details)
                 : PromoScheduleConfig.empty();
         boolean combosHappyHourEnabled = bool(details, "combosHappyHourEnabled", true);
+        var locCfg = localization != null
+                ? localization.extractConfig(details)
+                : com.nelja.urqr.common.access.MenuLocalizationService.MultilingualHotelConfig.defaults();
+        var f5 = loyaltyService != null
+                ? loyaltyService.resolvePolicy(hotel.getId())
+                : com.nelja.urqr.common.access.LoyaltyAndWhatsAppService.Feature5Policy.defaults(hotel.getId());
         return new HotelSettings(hotel.getId(), decimal(details, "cgstRate"), decimal(details, "sgstRate"),
                 decimal(details, "vatRate"), text(details, "receiptHeader"), text(details, "receiptFooter"),
                 bool(details, "selfCheckoutEnabled", false), bool(details, "payAtCounterEnabled", true),
                 bool(details, "splitBillEnabled", true), liveEtaEnabled, etaTimingMode, etaStationDefaults,
-                combosHappyHourEnabled, promoRules);
+                combosHappyHourEnabled, promoRules,
+                locCfg.platformEnabled(), locCfg.active(), locCfg.enabledLocales(),
+                locCfg.defaultLocale(), locCfg.defaultSpiceLevel(), locCfg.crossContactDisclaimer(),
+                locCfg.allergyAlertEnabled(),
+                f5.loyaltyEnabled(), f5.whatsappReceiptsEnabled(), f5.detailsMode(), f5);
     }
 
     @Transactional
@@ -151,6 +175,39 @@ public class HotelService {
         } else if (patch.combosHappyHourEnabled() != null) {
             updated.put("combosHappyHourEnabled", patch.combosHappyHourEnabled());
         }
+        boolean localizationChanged = patch.guestMultilingualEnabled() != null
+                || patch.enabledLocales() != null
+                || patch.defaultLocale() != null
+                || patch.defaultSpiceLevel() != null
+                || patch.crossContactDisclaimer() != null
+                || patch.allergyAlertEnabled() != null;
+        putIfPresent(updated, "guestMultilingualEnabled", patch.guestMultilingualEnabled());
+        if (patch.enabledLocales() != null) {
+            java.util.Set<String> cleanLocales = new java.util.LinkedHashSet<>();
+            cleanLocales.add("en");
+            for (String l : patch.enabledLocales()) {
+                if (l != null && com.nelja.urqr.common.access.MenuLocalizationService.SUPPORTED_LOCALES.contains(l.trim().toLowerCase(java.util.Locale.ROOT))) {
+                    cleanLocales.add(l.trim().toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+            updated.put("enabledLocales", new java.util.ArrayList<>(cleanLocales));
+        }
+        if (patch.defaultLocale() != null && !patch.defaultLocale().isBlank()) {
+            String dl = patch.defaultLocale().trim().toLowerCase(java.util.Locale.ROOT);
+            if (!com.nelja.urqr.common.access.MenuLocalizationService.SUPPORTED_LOCALES.contains(dl)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported defaultLocale");
+            }
+            updated.put("defaultLocale", dl);
+        }
+        if (patch.defaultSpiceLevel() != null && !patch.defaultSpiceLevel().isBlank()) {
+            String sp = patch.defaultSpiceLevel().trim().toUpperCase(java.util.Locale.ROOT);
+            if (!java.util.Set.of("MILD", "MEDIUM", "SPICY").contains(sp)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "defaultSpiceLevel must be MILD, MEDIUM, or SPICY");
+            }
+            updated.put("defaultSpiceLevel", sp);
+        }
+        putIfPresent(updated, "crossContactDisclaimer", patch.crossContactDisclaimer());
+        putIfPresent(updated, "allergyAlertEnabled", patch.allergyAlertEnabled());
         validateReceiptDetails(updated);
         hotel.updateReceiptSettings(updated);
         hotels.save(hotel);
@@ -171,7 +228,7 @@ public class HotelService {
                      WHERE hotel_id = ?
                     """, cgst, sgst, vat, hotelId);
         }
-        if ((appliedAll || etaChanged || promoChanged) && events != null) {
+        if ((appliedAll || etaChanged || promoChanged || localizationChanged) && events != null) {
             events.publishEvent(new HotelCatalogInvalidatedEvent(hotelId));
         }
         return getSettings(hotelId);
