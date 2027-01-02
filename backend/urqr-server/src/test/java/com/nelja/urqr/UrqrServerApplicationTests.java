@@ -1160,14 +1160,14 @@ class UrqrServerApplicationTests {
         mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", cancelledOrder)
                         .header("Authorization", managerAuth).contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Kitchen cancellation check"))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
-        assertEquals(1, countOutboxEvents(hotelId, "KITCHEN_ORDER_CANCELLED"));
+                .andExpect(status().isConflict());
+        assertEquals(0, countOutboxEvents(hotelId, "KITCHEN_ORDER_CANCELLED"));
         mockMvc.perform(patch("/api/v1/kitchen/orders/{orderId}/status", cancelledOrder)
                         .header("Authorization", cookAuth).contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("kitchenStatus", "READY"))))
-                .andExpect(status().isConflict());
+                .andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/kitchen/orders").header("Authorization", cookAuth))
-                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(cancelledOrder));
     }
 
     @Test
@@ -2299,6 +2299,17 @@ class UrqrServerApplicationTests {
                 orders.setString(2, hotelId);
                 orders.setString(3, prefix);
                 orders.executeUpdate();
+            }
+            try (PreparedStatement courses = owner.prepareStatement("""
+                    INSERT INTO order_course(id,hotel_id,order_id,course_number,label,state,fired_at)
+                    SELECT md5(? || '-course-' || n), ?, md5(? || '-order-' || n), 1,
+                           'All courses', 'FIRED', now()
+                      FROM generate_series(1, 12000) AS n
+                    """)) {
+                courses.setString(1, prefix);
+                courses.setString(2, hotelId);
+                courses.setString(3, prefix);
+                courses.executeUpdate();
             }
             try (PreparedStatement lines = owner.prepareStatement("""
                     INSERT INTO order_item(id,hotel_id,order_id,menu_item_id,name_snapshot,

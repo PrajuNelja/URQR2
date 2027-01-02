@@ -435,14 +435,22 @@ scenarios[5]=async t=>{
   const request=await requestCrossWaiterMerge(t,[1,7,6]);
   const first=approvalCard(t,t.other,[1,7,6]);
   await expect(first.card).toBeVisible({timeout:12000});
-  await click(first.card,"Accept");
+  const [firstResponse]=await Promise.all([
+    t.other.waitForResponse(r=>r.request().method()==="POST"&&r.url().includes(`/chair-operations/merge-requests/${request.requestId}/respond`)),
+    click(first.card,"Accept"),
+  ]);
+  assert.equal(firstResponse.status(),200);
   const afterOne=t.data();
   assert.equal(afterOne.mergeRequests.find(row=>row.id===request.requestId)?.state,"PENDING");
   assert.equal(afterOne.groups.length,0);
   assert.deepEqual(afterOne.mergeApprovals.filter(row=>row.merge_request_id===request.requestId).map(row=>row.state).sort(),["ACCEPTED","PENDING"]);
   const second=approvalCard(t,t.third,[1,7,6]);
   await expect(second.card).toBeVisible({timeout:12000});
-  await click(second.card,"Accept");
+  const [secondResponse]=await Promise.all([
+    t.third.waitForResponse(r=>r.request().method()==="POST"&&r.url().includes(`/chair-operations/merge-requests/${request.requestId}/respond`)),
+    click(second.card,"Accept"),
+  ]);
+  assert.equal(secondResponse.status(),200);
   const allAccepted=t.data();
   assert.equal(allAccepted.mergeRequests.find(row=>row.id===request.requestId)?.state,"EXECUTED");
   assert.deepEqual(allAccepted.mergeApprovals.filter(row=>row.merge_request_id===request.requestId).map(row=>row.state).sort(),["ACCEPTED","ACCEPTED"]);

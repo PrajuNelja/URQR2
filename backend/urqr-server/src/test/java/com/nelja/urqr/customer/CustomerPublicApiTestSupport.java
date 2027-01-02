@@ -35,7 +35,7 @@ final class CustomerPublicApiTestSupport {
     static final String TOKEN_HASH = "a".repeat(64);
     static final Instant CREATED_AT = Instant.parse("2026-12-08T10:00:00Z");
 
-    final ObjectMapper objectMapper = new ObjectMapper();
+    final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
     final RecordingJdbcTemplate jdbc = new RecordingJdbcTemplate();
     final HotelRepository hotels = Mockito.mock(HotelRepository.class);
     final HotelRlsContext rls = Mockito.mock(HotelRlsContext.class);
@@ -127,6 +127,11 @@ final class CustomerPublicApiTestSupport {
         row.put("price_snapshot", new BigDecimal("10.00"));
         row.put("quantity", 2);
         row.put("customer_note", "No onion");
+        row.put("kitchen_status", "QUEUED");
+        row.put("kitchen_updated_at", Timestamp.from(CREATED_AT));
+        row.put("course_number", 1);
+        row.put("course_state", "FIRED");
+        row.put("course_fired_at", Timestamp.from(CREATED_AT));
         row.put("line_total", new BigDecimal("22.00"));
         row.put("addons", "[\"Extra Ghee\"]");
         return row;

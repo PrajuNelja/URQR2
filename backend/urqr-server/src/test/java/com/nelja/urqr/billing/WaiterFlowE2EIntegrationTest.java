@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -40,6 +41,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 /** Runs real HTTP requests through Spring Security, PostgreSQL RLS, Redis auth, and the outbox. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers(disabledWithoutDocker = true)
 class WaiterFlowE2EIntegrationTest {
 
@@ -82,8 +84,8 @@ class WaiterFlowE2EIntegrationTest {
         properties.add("spring.flyway.user", POSTGRES::getUsername);
         properties.add("spring.flyway.password", POSTGRES::getPassword);
         properties.add("spring.flyway.placeholders.appDbPassword", () -> APP_DB_PASSWORD);
-        properties.add("spring.data.redis.host", REDIS::getHost);
-        properties.add("spring.data.redis.port", REDIS::getFirstMappedPort);
+        properties.add("REDIS_URL", () -> "redis://" + REDIS.getHost() + ":"
+                + REDIS.getFirstMappedPort() + "/0");
         properties.add("app.jwt.rsa.private-key", () -> Base64.getEncoder().encodeToString(
                 JWT_KEY_PAIR.getPrivate().getEncoded()));
         properties.add("app.jwt.rsa.public-key", () -> Base64.getEncoder().encodeToString(
@@ -291,6 +293,10 @@ class WaiterFlowE2EIntegrationTest {
                 VALUES (?, ?, 'ORD-QR-E2E-01', 'OPEN', 'UNPAID', 100, 0, 0, 100, ?, ?, ?,
                     'QR_CUSTOMER', ?, ?, 'Guest', repeat('a', 64), repeat('b', 64), repeat('c', 64), 'DINE_IN')
                 """, QR_ORDER_ID, HOTEL_ID, WAITER_ID, Timestamp.from(createdAt), Timestamp.from(createdAt), null, CHAIR_ID);
+        ownerJdbc.update("""
+                INSERT INTO order_course (id, hotel_id, order_id, course_number, label, state, fired_at)
+                VALUES (?, ?, ?, 1, 'All courses', 'FIRED', ?)
+                """, "COURSE-" + QR_ORDER_ID, HOTEL_ID, QR_ORDER_ID, Timestamp.from(createdAt));
         ownerJdbc.update("""
                 INSERT INTO order_item (id, hotel_id, order_id, menu_item_id, name_snapshot,
                     price_snapshot, quantity, line_total, customer_note, addons)

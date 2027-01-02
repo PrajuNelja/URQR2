@@ -83,6 +83,7 @@ describe("Day 9: /pos/menu route guard, split-pane integration, live sync, 409 &
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 

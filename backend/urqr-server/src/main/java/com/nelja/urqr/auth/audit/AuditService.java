@@ -1,9 +1,10 @@
 package com.nelja.urqr.auth.audit;
+import com.nelja.urqr.common.access.AuditWriter;
 import com.nelja.urqr.common.id.BusinessIdGenerator;
 import org.springframework.stereotype.Service;
 
 @Service
-public class AuditService {
+public class AuditService implements AuditWriter {
     private final AuditRecordRepository repository;
     private final BusinessIdGenerator ids;
 
@@ -12,10 +13,12 @@ public class AuditService {
         this.ids = ids;
     }
 
+    @Override
     public void record(String hotel, String user, String action, String entity, String id, String oldValue, String newValue) {
         repository.save(new AuditRecord(ids.nextAuditId(hotel), hotel, user, action, entity, id, oldValue, newValue));
     }
 
+    @Override
     public void recordSystem(String hotel, String action, String entity, String id, String value) {
         repository.save(new AuditRecord(ids.nextAuditId(hotel), hotel, null, action, entity, id, null, value));
     }

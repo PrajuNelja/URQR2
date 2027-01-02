@@ -41,7 +41,8 @@ public class PublicMenuCacheService {
                 rs.getString("id"), rs.getString("name")), hotel.getId());
         List<CustomerPublicApiService.MenuItemResponse> items = jdbc.query("""
                 SELECT i.id, i.category_id, c.name AS category_name, i.name, i.price, i.available, i.is_vegetarian, i.dietary_type, i.description,
-                       i.cgst_rate, i.sgst_rate, i.image_url
+                       i.cgst_rate, i.sgst_rate, i.image_url,
+                       (i.available AND i.inventory_available) AS effective_available
                   FROM menu_item i
                   JOIN menu_category c ON c.hotel_id = i.hotel_id AND c.id = i.category_id
                  WHERE i.hotel_id = ? AND i.active = TRUE AND c.active = TRUE
@@ -61,7 +62,7 @@ public class PublicMenuCacheService {
             return new CustomerPublicApiService.MenuItemResponse(
                     rs.getString("id"), rs.getString("category_id"), rs.getString("name"),
                     toPaise(rs.getBigDecimal("price")), rs.getBigDecimal("cgst_rate"),
-                    rs.getBigDecimal("sgst_rate"), rs.getBoolean("available"),
+                    rs.getBigDecimal("sgst_rate"), rs.getBoolean("effective_available"),
                     veg,
                     rs.getString("description"),
                     rs.getString("image_url"), List.of(), effectiveType);

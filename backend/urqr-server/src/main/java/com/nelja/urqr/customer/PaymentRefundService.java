@@ -1,7 +1,7 @@
 package com.nelja.urqr.customer;
 
-import com.nelja.urqr.auth.audit.AuditService;
 import com.nelja.urqr.auth.security.HotelRlsContext;
+import com.nelja.urqr.common.access.AuditWriter;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.ResultSet;
@@ -23,11 +23,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class PaymentRefundService {
     private final JdbcTemplate jdbc;
     private final HotelRlsContext rls;
-    private final AuditService audit;
+    private final AuditWriter audit;
     private final PaymentGatewayClient gateway;
     private final TransactionTemplate transactions;
 
-    public PaymentRefundService(JdbcTemplate jdbc, HotelRlsContext rls, AuditService audit,
+    public PaymentRefundService(JdbcTemplate jdbc, HotelRlsContext rls, AuditWriter audit,
             PaymentGatewayClient gateway, PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.rls = rls;

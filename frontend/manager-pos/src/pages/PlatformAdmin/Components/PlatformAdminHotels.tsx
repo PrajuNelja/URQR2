@@ -10,7 +10,7 @@ import {
   validateStrongPasswordMessage,
 } from "../../Table_Management/Types/staff";
 import { ErrorPanel, EmptyState, LoadingPanel, StatusPill } from "./PlatformAdminPrimitives";
-import { formatDate, formatNumber } from "./PlatformAdminFormatters";
+import { formatDate, formatNumber } from "./platformAdminFormatters";
 
 const initialHotelForm: CreateHotelRequest = { name: "", code: "", timezone: "Asia/Kolkata", currency: "INR", managerUsername: "", managerPassword: "" };
 
