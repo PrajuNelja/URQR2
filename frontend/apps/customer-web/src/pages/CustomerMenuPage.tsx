@@ -40,6 +40,10 @@ import {
   fetchPublicMenu,
   isCustomerApiError,
 } from "../lib/customerApi";
+import {
+  getCustomerUiCopy,
+  localizePromoLabel,
+} from "../lib/customerUiCopy";
 import { formatHappyHourEndsAt, isOrderSettledPaid } from "../lib/money";
 import { customerQueryKeys } from "../lib/queryClient";
 import { useOnlineStatus } from "../lib/useOnlineStatus";
@@ -254,13 +258,19 @@ export function CustomerMenuPage({
     }
   }, [guestLocale, hotelCode, menu, setTableMetadata, syncMenuItemPrices, tableCode]);
 
+  const activeUiLocale = menu?.activeLocale ?? guestLocale;
+  const uiCopy = useMemo(
+    () => getCustomerUiCopy(activeUiLocale),
+    [activeUiLocale],
+  );
+
   const categoryTabs = useMemo(() => {
     if (!menu) return [];
     const sorted = [...menu.categories].sort(
       (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0),
     );
-    return [{ id: "all", name: "All" }, ...sorted];
-  }, [menu]);
+    return [{ id: "all", name: uiCopy.allCategory }, ...sorted];
+  }, [menu, uiCopy.allCategory]);
 
   const filteredItems = useMemo(() => {
     if (!menu) return [];
@@ -492,30 +502,30 @@ export function CustomerMenuPage({
         </div>
 
         {/* Clean Single-Row Hospitality Header: Full Hotel Name + Seat Subtitle on left, Language + Call Waiter on right */}
-        <header className="z-20 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] px-3 py-2.5 min-[360px]:px-3.5">
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <header className="z-20 flex shrink-0 items-center justify-between gap-1.5 border-b border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] px-2.5 py-2 min-[360px]:gap-2 min-[360px]:px-3.5 min-[360px]:py-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             {hotelCode === CHAIR_ROUTE_SENTINEL ? (
               <Link
                 to="/c/$chairCode/welcome"
                 params={{ chairCode: tableCode }}
                 search={qrToken ? { t: qrToken } : {}}
                 aria-label="Back to welcome"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#5C3D26] text-white shadow-2xs transition-colors hover:bg-[#49301D]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#5C3D26] text-white shadow-2xs transition-colors hover:bg-[#49301D] min-[390px]:h-9 min-[390px]:w-9"
               >
-                <Leaf className="h-4.5 w-4.5" aria-hidden="true" />
+                <Leaf className="h-4 w-4 min-[390px]:h-4.5 min-[390px]:w-4.5" aria-hidden="true" />
               </Link>
             ) : (
               <Link
                 to="/h/$hotelCode/t/$tableCode/welcome"
                 params={{ hotelCode, tableCode }}
                 aria-label="Back to welcome"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#5C3D26] text-white shadow-2xs transition-colors hover:bg-[#49301D]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#5C3D26] text-white shadow-2xs transition-colors hover:bg-[#49301D] min-[390px]:h-9 min-[390px]:w-9"
               >
-                <Leaf className="h-4.5 w-4.5" aria-hidden="true" />
+                <Leaf className="h-4 w-4 min-[390px]:h-4.5 min-[390px]:w-4.5" aria-hidden="true" />
               </Link>
             )}
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="line-clamp-2 font-[var(--urqr-font-display)] text-[14px] font-bold leading-snug text-[#3B2A1E] min-[390px]:text-[15px]">
+              <span className="block truncate whitespace-nowrap font-[var(--urqr-font-display)] text-[13px] font-bold leading-tight text-[#3B2A1E] min-[390px]:text-[14.5px]">
                 {menu?.hotelName ?? (hotelCode === CHAIR_ROUTE_SENTINEL ? "URQR" : hotelCode)}
               </span>
               <span className="truncate text-[11px] font-semibold leading-tight text-[#7A6A5A]">
@@ -528,7 +538,7 @@ export function CustomerMenuPage({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 min-[360px]:gap-1.5">
             {menu?.multilingualEnabled && (menu.enabledLocales?.length ?? 0) > 1 ? (
               <div ref={langMenuRef} className="relative shrink-0">
                 <button
@@ -538,17 +548,11 @@ export function CustomerMenuPage({
                   aria-haspopup="menu"
                   aria-expanded={isLangMenuOpen}
                   onClick={() => setIsLangMenuOpen((open) => !open)}
-                  className="urqr-focus inline-flex h-9 cursor-pointer items-center gap-1 rounded-full border border-[#D8C9B0] bg-[#FFFDF8] px-2 text-[11px] font-bold text-[#3B2A1E] shadow-2xs transition hover:border-[#8B5E3C]"
+                  className="urqr-focus inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-[#D8C9B0] bg-[#FFFDF8] px-2 text-[11px] font-bold text-[#3B2A1E] shadow-2xs transition hover:border-[#8B5E3C] min-[390px]:h-9"
                 >
                   <Languages className="h-3.5 w-3.5 text-[#8B5E3C]" aria-hidden="true" />
                   <span>
-                    {(() => {
-                      const activeLoc = menu.activeLocale ?? guestLocale;
-                      if (activeLoc === "hi") return "हिन्दी";
-                      if (activeLoc === "kn") return "ಕನ್ನಡ";
-                      if (activeLoc === "ta") return "தமிழ்";
-                      return "EN";
-                    })()}
+                    {(menu.activeLocale ?? guestLocale ?? "en").trim().slice(0, 2).toUpperCase() || "EN"}
                   </span>
                   <ChevronDown className="h-3 w-3 text-[#7A6A5A]" aria-hidden="true" />
                 </button>
@@ -604,7 +608,7 @@ export function CustomerMenuPage({
                 aria-label="Call waiter"
                 title="Call waiter"
                 data-testid="customer-call-waiter"
-                className="urqr-focus inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E4D8C3] bg-[#FFFDF8] text-[#5C3D26] shadow-2xs transition-colors hover:bg-[#FAF3E6]"
+                className="urqr-focus inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#E4D8C3] bg-[#FFFDF8] text-[#5C3D26] shadow-2xs transition-colors hover:bg-[#FAF3E6] min-[390px]:h-9 min-[390px]:w-9"
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
               </Link>
@@ -616,7 +620,7 @@ export function CustomerMenuPage({
                 aria-label="Call waiter"
                 title="Call waiter"
                 data-testid="customer-call-waiter"
-                className="urqr-focus inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E4D8C3] bg-[#FFFDF8] text-[#5C3D26] shadow-2xs transition-colors hover:bg-[#FAF3E6]"
+                className="urqr-focus inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#E4D8C3] bg-[#FFFDF8] text-[#5C3D26] shadow-2xs transition-colors hover:bg-[#FAF3E6] min-[390px]:h-9 min-[390px]:w-9"
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
               </Link>
@@ -706,7 +710,7 @@ export function CustomerMenuPage({
                         type="search"
                         value={searchQuery}
                         onChange={(event) => setSearchQuery(event.target.value)}
-                        placeholder="Search dishes, combos..."
+                        placeholder={uiCopy.searchPlaceholder}
                         autoCorrect="off"
                         autoCapitalize="none"
                         spellCheck={false}
@@ -790,7 +794,7 @@ export function CustomerMenuPage({
     >
       <div className="mb-1.5 flex items-center justify-between px-1">
         <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#7A6A5A]">
-          Dietary Preference
+          {uiCopy.dietaryPreference}
         </span>
         {foodFilter !== "all" || excludedAllergens.length > 0 || mildOnly ? (
           <button
@@ -802,17 +806,17 @@ export function CustomerMenuPage({
             }}
             className="cursor-pointer text-[10.5px] font-bold text-[#8B5E3C] hover:underline"
           >
-            Reset
+            {uiCopy.reset}
           </button>
         ) : null}
       </div>
 
       {([
-        { value: "all", label: "All" },
-        { value: "veg", label: "Veg" },
-        { value: "egg", label: "Egg" },
-        { value: "jain", label: "Jain" },
-        { value: "non-veg", label: "Non-Veg" },
+        { value: "all", label: uiCopy.allCategory },
+        { value: "veg", label: uiCopy.veg },
+        { value: "egg", label: uiCopy.egg },
+        { value: "jain", label: uiCopy.jain },
+        { value: "non-veg", label: uiCopy.nonVeg },
       ] as const).map((option) => {
         const selected = foodFilter === option.value;
 
@@ -832,8 +836,10 @@ export function CustomerMenuPage({
             onClick={() => {
               setFoodFilter(option.value);
               if (option.value === "all") {
-                setIsFoodFilterOpen(false);
+                setExcludedAllergens([]);
+                setMildOnly(false);
               }
+              setIsFoodFilterOpen(false);
             }}
             className={`flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left text-xs transition-colors ${
               selected
@@ -864,51 +870,55 @@ export function CustomerMenuPage({
         );
       })}
 
-      <div className="my-2 border-t border-[#E4D8C3]" />
+      {foodFilter !== "all" ? (
+        <>
+          <div className="my-2 border-t border-[#E4D8C3]" />
 
-      <p className="mb-1.5 px-1 text-[10.5px] font-bold uppercase tracking-wider text-[#7A6A5A]">
-        Allergens &amp; Spice
-      </p>
-      <div className="flex flex-wrap gap-1.5 px-0.5">
-        {[
-          { code: "GLUTEN", label: "Gluten-Free" },
-          { code: "DAIRY", label: "Dairy-Free" },
-          { code: "NUTS", label: "Nut-Free" },
-        ].map((al) => {
-          const active = excludedAllergens.includes(al.code);
-          return (
+          <p className="mb-1.5 px-1 text-[10.5px] font-bold uppercase tracking-wider text-[#7A6A5A]">
+            {uiCopy.allergensAndSpice}
+          </p>
+          <div className="flex flex-wrap gap-1.5 px-0.5">
+            {[
+              { code: "GLUTEN", label: uiCopy.glutenFree },
+              { code: "DAIRY", label: uiCopy.dairyFree },
+              { code: "NUTS", label: uiCopy.nutFree },
+            ].map((al) => {
+              const active = excludedAllergens.includes(al.code);
+              return (
+                <button
+                  key={al.code}
+                  type="button"
+                  onClick={() =>
+                    setExcludedAllergens((prev) =>
+                      prev.includes(al.code)
+                        ? prev.filter((x) => x !== al.code)
+                        : [...prev, al.code],
+                    )
+                  }
+                  className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                    active
+                      ? "border-[#3F6B3A] bg-[#EEF6EC] text-[#3F6B3A]"
+                      : "border-[#E4D8C3] bg-white text-[#5E4F42] hover:bg-[#FAF3E6]"
+                  }`}
+                >
+                  {al.label}
+                </button>
+              );
+            })}
             <button
-              key={al.code}
               type="button"
-              onClick={() =>
-                setExcludedAllergens((prev) =>
-                  prev.includes(al.code)
-                    ? prev.filter((x) => x !== al.code)
-                    : [...prev, al.code],
-                )
-              }
+              onClick={() => setMildOnly((v) => !v)}
               className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-                active
+                mildOnly
                   ? "border-[#3F6B3A] bg-[#EEF6EC] text-[#3F6B3A]"
                   : "border-[#E4D8C3] bg-white text-[#5E4F42] hover:bg-[#FAF3E6]"
               }`}
             >
-              {al.label}
+              {uiCopy.mildOnly}
             </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setMildOnly((v) => !v)}
-          className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-            mildOnly
-              ? "border-[#3F6B3A] bg-[#EEF6EC] text-[#3F6B3A]"
-              : "border-[#E4D8C3] bg-white text-[#5E4F42] hover:bg-[#FAF3E6]"
-          }`}
-        >
-          Mild Only
-        </button>
-      </div>
+          </div>
+        </>
+      ) : null}
     </div>
   ) : null}
 </div>
@@ -1068,7 +1078,7 @@ export function CustomerMenuPage({
                   const spotlight = activeHappyHourItem ?? activeComboItem;
                   if (!spotlight?.promo) return null;
                   const endsLabel = spotlight.promo.happyHourEndsAt
-                    ? formatHappyHourEndsAt(spotlight.promo.happyHourEndsAt)
+                    ? formatHappyHourEndsAt(spotlight.promo.happyHourEndsAt, undefined, activeUiLocale)
                     : null;
                   return (
                     <button
@@ -1091,13 +1101,13 @@ export function CustomerMenuPage({
                         <div className="min-w-0">
                           <p className="truncate text-[12.5px] font-extrabold text-[#3B2A1E]">
                             {spotlight.promo.promoSource === "HAPPY_HOUR"
-                              ? "Happy Hour Live Now"
-                              : "Combos & Special Offers"}
+                              ? uiCopy.happyHourLiveNow
+                              : uiCopy.combosAndSpecialOffers}
                           </p>
                           <p className="truncate text-[11px] font-medium text-[#7A5B40]">
-                            {spotlight.promo.promoBadge ?? spotlight.name}
+                            {localizePromoLabel(spotlight.promo.promoBadge, activeUiLocale) || spotlight.name}
                             {endsLabel ? ` · ${endsLabel}` : ""}
-                            {offersOnly ? " · Showing offers (tap to show all)" : ""}
+                            {offersOnly ? ` · ${uiCopy.showingOffersTapAll}` : ""}
                           </p>
                         </div>
                       </div>
@@ -1109,9 +1119,9 @@ export function CustomerMenuPage({
 
               {filteredItems.length === 0 ? (
                 <EmptyState
-                  title="No matching dishes"
-                  description="Try clearing your search text or switching back to all categories."
-                  actionLabel="Reset Filters"
+                  title={uiCopy.noMatchingDishes}
+                  description={uiCopy.noMatchingDishesDesc}
+                  actionLabel={uiCopy.resetFilters}
                   onAction={() => {
                     setSearchQuery("");
                     setActiveCategoryId("all");
@@ -1136,6 +1146,7 @@ export function CustomerMenuPage({
                         previousOrderQuantity={previousOrderQuantities.get(item.id) ?? 0}
                         allergenLabels={menu?.allergenLabels}
                         spiceLabels={menu?.spiceLabels}
+                        locale={activeUiLocale}
                         onOpenDetail={(target) => {
                           const hasAvailableAddons = (target.addons ?? []).some(
                             (addon) => addon.available !== false,
@@ -1169,6 +1180,7 @@ export function CustomerMenuPage({
               itemCount={totals.itemCount}
               totalPaise={totals.totalPaise}
               previousOrdersTotalPaise={previousOrdersTotalPaise}
+              locale={activeUiLocale}
             />
           </footer>
         ) : null}
@@ -1192,7 +1204,7 @@ export function CustomerMenuPage({
               allergenLabels={menu?.allergenLabels}
               spiceLabels={menu?.spiceLabels}
               crossContactDisclaimer={menu?.crossContactDisclaimer}
-              submitLabel={isEdit ? "Update" : "Add"}
+              submitLabel={isEdit ? uiCopy.update : uiCopy.add}
               onClose={() => setSelectedItem(null)}
               onAddToCart={(target, customization) => {
                 addItem(target, customization);

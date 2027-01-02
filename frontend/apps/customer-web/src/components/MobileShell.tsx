@@ -68,7 +68,7 @@ export function MobileShell({
           </div>
         </div>
 
-        <div className="flex max-w-[55%] shrink-0 items-center gap-1.5">
+        <div className="flex max-w-[42%] shrink-0 items-center gap-1.5">
           {tableLabel ? (
             <span className="inline-flex min-w-0 max-w-full items-center truncate rounded-[var(--urqr-radius-pill)] border border-[var(--urqr-border)] bg-[var(--urqr-accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--urqr-text)]">
               <span className="truncate">{tableLabel}</span>
