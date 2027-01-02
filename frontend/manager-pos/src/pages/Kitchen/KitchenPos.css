@@ -240,6 +240,7 @@ body:has(.pos-shared-layout.pos-kitchen-screen) .urqr-network-banner {
 .kds-pos-root .header-nav {
   display: flex;
   align-items: center;
+  gap: 10px;
   flex-shrink: 0;
 }
 
@@ -364,11 +365,9 @@ body:has(.pos-shared-layout.pos-kitchen-screen) .urqr-network-banner {
   padding: clamp(12px, 1.5vw, 24px) clamp(12px, 1.5vw, 23px) clamp(12px, 1.2vw, 18px);
 }
 
-.kds-pos-root .board-toolbar {
+.kds-pos-root .station-filter {
   display: flex;
-  flex: none;
-  justify-content: flex-end;
-  margin: 0 0 12px;
+  align-items: center;
 }
 
 .kds-pos-root .station-select-wrap {
@@ -377,59 +376,30 @@ body:has(.pos-shared-layout.pos-kitchen-screen) .urqr-network-banner {
   align-items: center;
 }
 
-.kds-pos-root .station-select-dot {
-  position: absolute;
-  left: 12px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.kds-pos-root .station-select-dot-all {
-  background: #a87950;
-}
-
-.kds-pos-root .station-select-dot-hot_kitchen {
-  background: #ec8b3e;
-}
-
-.kds-pos-root .station-select-dot-grill {
-  background: #df6254;
-}
-
-.kds-pos-root .station-select-dot-beverages {
-  background: #5597c9;
-}
-
-.kds-pos-root .station-select-dot-desserts {
-  background: #9b73c9;
-}
-
 .kds-pos-root .station-select-native {
-  min-width: 185px;
-  min-height: 36px;
-  padding: 0 34px 0 28px;
+  min-width: 140px;
+  min-height: 38px;
+  padding: 0 10px 0 12px;
   border: 1px solid #e7dac3;
   border-radius: 10px;
-  background: #f7f0e4;
+  background: #fffdfa;
   color: #382a20;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  appearance: none;
   cursor: pointer;
   outline: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .kds-pos-root .station-select-native:hover {
   border-color: #c89d75;
+  background: #faf4ea;
+  color: #382a20;
 }
 
-.kds-pos-root .station-select-chevron {
-  position: absolute;
-  right: 11px;
-  color: #7c6b59;
-  pointer-events: none;
+.kds-pos-root .station-select-native:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
 }
 
 .kds-pos-root .lane-grid {
@@ -1166,199 +1136,211 @@ body:has(.pos-shared-layout.pos-kitchen-screen) .urqr-network-banner {
 /* Exact fluid 1440px -> 761px..1920px+ proportional scaling matching :5176 */
 @media (min-width: 761px) {
   .kds-pos-root .app-header {
-    min-height: calc(90 * var(--s));
-    gap: calc(18 * var(--s));
-    padding: calc(8 * var(--s)) calc(32 * var(--s));
+    min-height: clamp(58px, 4.5vw, 66px);
+    gap: clamp(8px, 1vw, 14px);
+    padding: clamp(6px, 0.6vw, 8px) clamp(12px, 1.5vw, 20px);
   }
   .kds-pos-root .header-brand {
-    gap: calc(14 * var(--s));
+    min-width: 0;
+    gap: clamp(8px, 0.8vw, 10px);
   }
   .kds-pos-root .brand-icon {
-    width: calc(56 * var(--s));
-    height: calc(56 * var(--s));
-    border-radius: calc(16 * var(--s));
-    font-size: calc(21 * var(--s));
+    width: clamp(34px, 2.8vw, 42px);
+    height: clamp(34px, 2.8vw, 42px);
+    border-radius: clamp(10px, 0.9vw, 12px);
+    font-size: clamp(14px, 1.15vw, 16px);
   }
   .kds-pos-root .app-header .brand-title {
-    font-size: calc(21 * var(--s));
-    margin-top: calc(3 * var(--s));
+    font-size: clamp(13.5px, 1.25vw, 17px);
+    margin-top: 0;
     max-width: none;
   }
   .kds-pos-root .brand-subtitle {
-    margin-top: calc(4 * var(--s));
-    gap: calc(6 * var(--s)) calc(11 * var(--s));
-    font-size: calc(15 * var(--s));
+    margin-top: 2px;
+    gap: 4px 7px;
+    font-size: clamp(11px, 0.9vw, 12.5px);
   }
   .kds-pos-root .header-brand .connection-indicator {
-    min-height: calc(28 * var(--s));
-    gap: calc(6 * var(--s));
-    padding: 0 calc(10 * var(--s));
-    font-size: calc(11 * var(--s));
+    min-height: 22px;
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 10.5px;
   }
   .kds-pos-root .header-brand .connection-dot {
-    width: calc(7 * var(--s));
-    height: calc(7 * var(--s));
+    width: 6px;
+    height: 6px;
+  }
+  .kds-pos-root .header-nav {
+    gap: clamp(6px, 0.7vw, 8px);
   }
   .kds-pos-root .nav-tab.nav-action-btn {
-    min-height: calc(48 * var(--s));
-    gap: calc(8 * var(--s));
-    padding: 0 calc(16 * var(--s));
-    border-radius: calc(14 * var(--s));
-    font-size: calc(15 * var(--s));
+    min-height: clamp(34px, 2.6vw, 38px);
+    gap: 6px;
+    padding: 0 clamp(10px, 1vw, 14px);
+    border-radius: clamp(9px, 0.8vw, 10px);
+    font-size: clamp(11.5px, 0.95vw, 13px);
   }
   .kds-pos-root .nav-tab.nav-action-btn svg {
-    width: calc(18 * var(--s));
-    height: calc(18 * var(--s));
+    width: 15px;
+    height: 15px;
   }
   .kds-pos-root .header-tools {
-    gap: calc(10 * var(--s));
+    gap: clamp(6px, 0.7vw, 8px);
   }
   .kds-pos-root .header-tools .utility-group,
   .kds-pos-root .header-tools .profile-button,
   .kds-pos-root .header-tools > .logout-button {
-    height: calc(54 * var(--s));
-    min-height: calc(54 * var(--s));
-    border-radius: calc(16 * var(--s));
-  }
-  .kds-pos-root .header-tools .utility-group,
-  .kds-pos-root .header-tools .profile-button,
-  .kds-pos-root .header-tools > .logout-button {
-    width: calc(54 * var(--s));
-    min-width: calc(54 * var(--s));
+    width: clamp(34px, 2.6vw, 38px);
+    min-width: clamp(34px, 2.6vw, 38px);
+    height: clamp(34px, 2.6vw, 38px);
+    min-height: clamp(34px, 2.6vw, 38px);
+    border-radius: clamp(9px, 0.8vw, 10px);
   }
   .kds-pos-root .header-tools .utility-group .icon-button {
     width: 100%;
     height: 100%;
   }
-  .kds-pos-root .header-tools .utility-group svg {
-    width: calc(17 * var(--s));
-    height: calc(17 * var(--s));
-  }
-  .kds-pos-root .header-tools .profile-button svg {
-    width: calc(19 * var(--s));
-    height: calc(19 * var(--s));
-  }
+  .kds-pos-root .header-tools .utility-group svg,
+  .kds-pos-root .header-tools .profile-button svg,
   .kds-pos-root .header-tools > .logout-button svg {
-    width: calc(18 * var(--s));
-    height: calc(18 * var(--s));
+    width: 15px;
+    height: 15px;
   }
   .kds-pos-root .board-main {
-    padding: calc(20 * var(--s)) calc(23 * var(--s)) calc(18 * var(--s));
-  }
-  .kds-pos-root .board-toolbar {
-    margin: 0 0 calc(13 * var(--s));
+    padding: clamp(8px, 1vw, 14px) clamp(10px, 1.3vw, 18px);
   }
   .kds-pos-root .station-select-native {
-    min-width: calc(185 * var(--s));
-    min-height: calc(36 * var(--s));
-    padding: 0 calc(34 * var(--s)) 0 calc(26 * var(--s));
-    border-radius: calc(10 * var(--s));
-    font-size: calc(12 * var(--s));
-  }
-  .kds-pos-root .station-select-dot {
-    left: calc(11 * var(--s));
-    width: calc(9 * var(--s));
-    height: calc(9 * var(--s));
+    min-width: clamp(116px, 10.5vw, 148px);
+    min-height: clamp(34px, 2.6vw, 38px);
+    padding: 0 8px 0 10px;
+    border-radius: clamp(9px, 0.8vw, 10px);
+    font-size: clamp(11.5px, 0.95vw, 13px);
   }
   .kds-pos-root .lane-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: calc(24 * var(--s));
+    gap: clamp(8px, 1vw, 14px);
   }
   .kds-pos-root .lane {
-    border-radius: calc(23 * var(--s));
+    border-radius: clamp(12px, 1.1vw, 16px);
   }
   .kds-pos-root .lane-header {
-    min-height: calc(67 * var(--s));
-    padding: 0 calc(24 * var(--s));
+    min-height: clamp(42px, 3.3vw, 48px);
+    padding: 0 clamp(10px, 1.1vw, 16px);
   }
   .kds-pos-root .lane-title {
-    gap: calc(13 * var(--s));
+    gap: clamp(7px, 0.7vw, 9px);
   }
   .kds-pos-root .lane-indicator {
-    width: calc(15 * var(--s));
-    height: calc(15 * var(--s));
+    width: 9px;
+    height: 9px;
   }
   .kds-pos-root .lane-header h2 {
-    font-size: calc(19 * var(--s));
+    font-size: clamp(12.5px, 1.05vw, 15px);
   }
   .kds-pos-root .lane-count {
-    min-width: calc(41 * var(--s));
-    height: calc(30 * var(--s));
-    padding: 0 calc(10 * var(--s));
-    border-radius: calc(12 * var(--s));
-    font-size: calc(14 * var(--s));
+    min-width: 26px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 7px;
+    font-size: 11.5px;
   }
   .kds-pos-root .lane-content {
-    gap: calc(18 * var(--s));
-    padding: calc(18 * var(--s));
+    gap: clamp(8px, 0.8vw, 10px);
+    padding: clamp(8px, 0.9vw, 12px);
   }
   .kds-pos-root .ticket-card {
-    border-radius: calc(24 * var(--s));
+    border-radius: clamp(12px, 1vw, 14px);
   }
   .kds-pos-root .ticket-header {
-    gap: calc(8 * var(--s));
-    padding: calc(12 * var(--s)) calc(20 * var(--s));
+    gap: 6px;
+    padding: clamp(8px, 0.8vw, 10px) clamp(10px, 1vw, 14px);
   }
   .kds-pos-root .ticket-title-row {
-    gap: calc(8 * var(--s));
+    gap: 5px;
   }
   .kds-pos-root .ticket-title-row h3 {
-    font-size: calc(20 * var(--s));
+    font-size: clamp(13px, 1.1vw, 16px);
   }
   .kds-pos-root .ticket-state {
-    padding: calc(4 * var(--s)) calc(7 * var(--s));
-    border-radius: calc(9 * var(--s));
-    font-size: calc(13 * var(--s));
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 10.5px;
   }
   .kds-pos-root .ticket-meta {
-    gap: calc(6 * var(--s));
-    margin-top: calc(7 * var(--s));
-    font-size: calc(13 * var(--s));
+    gap: 5px;
+    margin-top: 3px;
+    font-size: clamp(11px, 0.85vw, 12px);
   }
   .kds-pos-root .ticket-age {
-    padding: calc(6 * var(--s)) calc(10 * var(--s));
-    border-radius: calc(13 * var(--s));
-    font-size: calc(14 * var(--s));
+    padding: 3px 7px;
+    border-radius: 8px;
+    font-size: clamp(11px, 0.85vw, 12px);
   }
   .kds-pos-root .ticket-items {
-    gap: calc(12 * var(--s));
-    padding: calc(17 * var(--s)) calc(18 * var(--s));
+    gap: clamp(6px, 0.7vw, 8px);
+    padding: clamp(8px, 0.8vw, 10px) clamp(9px, 0.9vw, 12px);
   }
   .kds-pos-root .ticket-item {
-    padding: calc(15 * var(--s));
-    border-radius: calc(18 * var(--s));
+    padding: clamp(8px, 0.8vw, 10px) clamp(9px, 0.9vw, 12px);
+    border-radius: 11px;
   }
   .kds-pos-root .item-main {
-    gap: calc(10 * var(--s));
+    gap: clamp(6px, 0.6vw, 8px);
   }
   .kds-pos-root .item-quantity {
-    min-width: calc(36 * var(--s));
-    min-height: calc(34 * var(--s));
-    border-radius: calc(9 * var(--s));
-    font-size: calc(15 * var(--s));
+    min-width: 26px;
+    min-height: 24px;
+    border-radius: 6px;
+    font-size: clamp(11.5px, 0.9vw, 13px);
   }
   .kds-pos-root .item-name {
-    font-size: calc(18 * var(--s));
+    font-size: clamp(12.5px, 1vw, 15px);
   }
   .kds-pos-root .item-addons {
-    margin-top: calc(4 * var(--s));
-    font-size: calc(15 * var(--s));
+    margin-top: 3px;
+    font-size: clamp(11.5px, 0.9vw, 13px);
   }
   .kds-pos-root .item-note {
-    margin-top: calc(5 * var(--s));
-    font-size: calc(14 * var(--s));
+    margin-top: 4px;
+    font-size: 11.5px;
   }
   .kds-pos-root .item-action {
-    min-height: calc(42 * var(--s));
-    gap: calc(6 * var(--s));
-    padding: 0 calc(12 * var(--s));
-    border-radius: calc(12 * var(--s));
-    font-size: calc(13 * var(--s));
+    min-height: clamp(30px, 2.4vw, 34px);
+    gap: 4px;
+    padding: 0 clamp(8px, 0.75vw, 10px);
+    border-radius: 8px;
+    font-size: clamp(11px, 0.85vw, 12px);
   }
   .kds-pos-root .item-action svg {
-    width: calc(14 * var(--s));
-    height: calc(14 * var(--s));
+    width: 12px;
+    height: 12px;
   }
+}
+
+@media (min-width: 761px) and (max-width: 1180px) {
+  .kds-pos-root .ticket-header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .kds-pos-root .ticket-title-row {
+    flex-wrap: wrap;
+  }
+  .kds-pos-root .ticket-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .kds-pos-root .kitchen-ticket-item-image {
+    width: 28px;
+    height: 28px;
+  }
+  .kds-pos-root .item-action {
+    width: 100%;
+    min-height: 36px;
+  }
+}
+
+@media (min-width: 761px) {
   .kds-pos-root .menu-main {
     max-width: calc(1460 * var(--s));
     padding: calc(24 * var(--s)) calc(38 * var(--s)) calc(20 * var(--s));
@@ -1499,10 +1481,28 @@ body:has(.pos-shared-layout.pos-kitchen-screen) .urqr-network-banner {
     grid-column: 1 / -1;
     grid-row: 2;
     width: 100%;
+    gap: 8px;
+  }
+  .kds-pos-root .header-nav .station-filter {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .kds-pos-root .header-nav .station-select-wrap {
+    width: 100%;
+  }
+  .kds-pos-root .header-nav .station-select-native {
+    width: 100%;
+    min-width: 0;
+    min-height: 38px;
+    border-radius: 11px;
+    font-size: 13px;
   }
   .kds-pos-root .nav-tab.nav-action-btn {
-    width: 100%;
+    width: auto;
+    flex: 0 0 auto;
     min-height: 38px;
+    padding: 0 14px;
+    border-radius: 11px;
   }
   .kds-pos-root .lane-grid {
     grid-template-columns: 1fr;

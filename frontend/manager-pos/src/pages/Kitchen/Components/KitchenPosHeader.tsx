@@ -17,6 +17,8 @@ export interface KitchenPosHeaderProps {
   activeScreen: "kitchen" | "menu";
   station: KitchenStation;
   stationOptions?: ReadonlyArray<{ value: string; label: string }>;
+  isStationLocked?: boolean;
+  onStationChange?: (station: KitchenStation) => void;
   isOnline: boolean;
   isConnected: boolean;
   soundEnabled: boolean;
@@ -44,6 +46,8 @@ export function KitchenPosHeader({
   activeScreen,
   station,
   stationOptions = KITCHEN_STATION_OPTIONS,
+  isStationLocked = false,
+  onStationChange,
   isOnline,
   isConnected,
   soundEnabled,
@@ -127,6 +131,31 @@ export function KitchenPosHeader({
 
       {activeScreen === "kitchen" && (
         <nav className="header-nav" aria-label="Kitchen navigation">
+          {onStationChange && (
+            <div className="station-filter" data-testid="kitchen-station-filter">
+              <span className="station-select-wrap">
+                <select
+                  data-testid="kitchen-station-select"
+                  aria-label="Kitchen station"
+                  value={station}
+                  disabled={isStationLocked}
+                  title={
+                    isStationLocked
+                      ? "Station is locked to your assigned kitchen station"
+                      : undefined
+                  }
+                  onChange={(event) => onStationChange(event.currentTarget.value)}
+                  className="station-select-native"
+                >
+                  {stationOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            </div>
+          )}
           <button
             className="nav-tab nav-action-btn"
             onClick={() => onScreenChange("menu")}
