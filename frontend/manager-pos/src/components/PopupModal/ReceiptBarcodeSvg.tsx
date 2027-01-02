@@ -23,12 +23,12 @@ export function ReceiptBarcode({
       data-barcode-value={value}
       data-barcode-payload={payload}
       value={payload || value}
-      size={132}
+      size={148}
       level="M"
-      includeMargin={false}
+      includeMargin
       bgColor="#FFFFFF"
       fgColor="#111827"
-      className={`block w-[132px] h-[132px] ${className}`.trim()}
+      className={`block w-[148px] h-[148px] ${className}`.trim()}
     />
   );
 }

@@ -96,6 +96,7 @@ export const Receipt = ({
     time,
     paymentMethod,
     paymentStatus: paymentStatusLabel,
+    settledBy,
     items: items.map((item) => ({
       name: item.name,
       quantity: item.quantity,
