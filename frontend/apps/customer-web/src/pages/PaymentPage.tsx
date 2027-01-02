@@ -74,6 +74,7 @@ import {
   type WaiterRequestedMode,
   useSessionStore,
 } from "../stores/sessionStore";
+import { useCartStore } from "../stores/cartStore";
 
 export interface PaymentPageProps {
   orderId: string;
@@ -119,15 +120,20 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
   );
 
   const trackingToken = searchToken ?? storedToken ?? "";
+  const storedCustomerName = useCartStore((state) => state.customerName);
+  const storedCustomerPhone = useCartStore((state) => state.customerPhone);
+  const setCartCustomerDetails = useCartStore((state) => state.setCustomerDetails);
+  const storedLoyaltyWalletId = useSessionStore((state) => state.loyaltyWalletId);
+  const setSessionCustomerName = useSessionStore((state) => state.setCustomerName);
   const [breakdownOpen, setBreakdownOpen] = useState(true);
-  const [fullPayPhone, setFullPayPhone] = useState("");
-  const [fullPayName, setFullPayName] = useState("");
+  const [fullPayPhone, setFullPayPhone] = useState(() => storedCustomerPhone);
+  const [fullPayName, setFullPayName] = useState(() => storedCustomerName);
   const [fullPayLoyaltySel, setFullPayLoyaltySel] = useState<{
     walletId?: string;
     otpChallengeId?: string;
     discountPaise?: number;
     anonymousToken?: string;
-  }>({});
+  }>(() => (storedLoyaltyWalletId ? { walletId: storedLoyaltyWalletId } : {}));
   const [fullPayGuestError, setFullPayGuestError] = useState<string | null>(null);
   const [selectedCategory, setCategory] = useState<CustomerPaymentCategory>(
     storedCategory === "SELF_PAY" && storedMethod === "CASH"
@@ -1436,11 +1442,17 @@ export function PaymentPage({ orderId, searchToken, initialSplit = false }: Paym
                 detailsMode={order.loyaltyCustomerDetailsMode ?? "OPTIONAL_DETAILS"}
                 customerName={fullPayName}
                 customerPhone={fullPayPhone}
+                serverGuestName={order.customerName}
+                serverMaskedPhone={order.whatsappMaskedPhone}
                 maxRedeemBillPaise={Math.max(0, selectedTotalPaise - 100)}
                 pointsRedeemEnabled={Boolean(order.loyaltyEnabled)}
                 onCustomerDetailsChange={(next) => {
                   setFullPayGuestError(null);
-                  if (next.customerName !== undefined) setFullPayName(next.customerName);
+                  setCartCustomerDetails(next);
+                  if (next.customerName !== undefined) {
+                    setFullPayName(next.customerName);
+                    setSessionCustomerName(next.customerName);
+                  }
                   if (next.customerPhone !== undefined) setFullPayPhone(next.customerPhone);
                 }}
                 onRedeemSelectionChange={(sel) => {

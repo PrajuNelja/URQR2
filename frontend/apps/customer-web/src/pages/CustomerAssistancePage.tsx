@@ -200,12 +200,12 @@ export function CustomerAssistancePage({ hotelCode, tableCode }: CustomerAssista
       backLabel="Back to menu"
       testId="customer-assistance-page"
     >
-        <div className="mx-auto flex w-full max-w-[420px] flex-col gap-4 pb-5">
-          <section className="rounded-[24px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-4 shadow-[var(--urqr-shadow-sm)]">
-            <p className="mb-3 px-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--urqr-text-muted)]">
-              Quick assistance buttons
+        <div className="mx-auto flex h-full w-full max-w-[420px] flex-col gap-2.5 overflow-hidden">
+          <section className="rounded-[18px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-3 shadow-[var(--urqr-shadow-sm)]">
+            <p className="mb-2 px-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--urqr-text-muted)]">
+              Quick assistance
             </p>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               {QUICK_ACTIONS.map(({ id, label, Icon }) => {
                 const selected = selectedActions.includes(id);
                 return (
@@ -214,16 +214,16 @@ export function CustomerAssistancePage({ hotelCode, tableCode }: CustomerAssista
                     type="button"
                     aria-pressed={selected}
                     onClick={() => toggleAction(id)}
-                    className={`urqr-focus flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-[20px] border px-2 py-3 text-center transition-colors ${
+                    className={`urqr-focus flex min-h-[54px] items-center gap-2 rounded-[14px] border px-2.5 py-2 text-left transition-colors ${
                       selected
                         ? "border-[var(--urqr-primary)] bg-[var(--urqr-accent-soft)] text-[var(--urqr-primary)]"
                         : "border-[var(--urqr-border)] bg-[var(--urqr-surface)] text-[var(--urqr-text)] hover:bg-[var(--urqr-surface-alt)]"
                     }`}
                   >
-                    <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--urqr-accent-soft)] text-[var(--urqr-primary)]">
-                      <Icon className="h-6 w-6" aria-hidden="true" />
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--urqr-accent-soft)] text-[var(--urqr-primary)]">
+                      <Icon className="h-4 w-4" aria-hidden="true" />
                     </span>
-                    <span className="text-sm font-semibold">
+                    <span className="min-w-0 flex-1 text-[12.5px] font-semibold leading-tight">
                       {id === "cleaning" && isChairSession ? "Chair Cleaning" : label}
                     </span>
                   </button>
@@ -234,7 +234,7 @@ export function CustomerAssistancePage({ hotelCode, tableCode }: CustomerAssista
                 aria-pressed={selectedActions.includes("bill")}
                 disabled={!canRequestBill}
                 onClick={() => toggleAction("bill")}
-                className={`urqr-focus col-span-2 flex min-h-[72px] items-center justify-center gap-3 rounded-[20px] border px-3 py-3 text-left transition-colors ${
+                className={`urqr-focus col-span-2 flex min-h-[48px] items-center gap-2.5 rounded-[14px] border px-2.5 py-2 text-left transition-colors ${
                   !canRequestBill
                     ? "cursor-not-allowed border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] text-[var(--urqr-text-muted)] opacity-70"
                     : selectedActions.includes("bill")
@@ -242,12 +242,14 @@ export function CustomerAssistancePage({ hotelCode, tableCode }: CustomerAssista
                       : "border-[var(--urqr-border)] bg-[var(--urqr-surface)] text-[var(--urqr-text)] hover:bg-[var(--urqr-surface-alt)]"
                 }`}
               >
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--urqr-accent-soft)] text-[var(--urqr-primary)]">
-                  <CreditCard className="h-5 w-5" aria-hidden="true" />
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--urqr-accent-soft)] text-[var(--urqr-primary)]">
+                  <CreditCard className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold">Bill &amp; Payment Settlement</span>
-                  <span className="block text-[11px] text-[var(--urqr-text-muted)]">
+                  <span className="block text-[12.5px] font-semibold leading-tight">
+                    Bill &amp; Payment Settlement
+                  </span>
+                  <span className="block truncate text-[10.5px] text-[var(--urqr-text-muted)]">
                     {canRequestBill
                       ? "Ask the waiter to prepare your bill"
                       : isChairSession
@@ -259,11 +261,11 @@ export function CustomerAssistancePage({ hotelCode, tableCode }: CustomerAssista
             </div>
           </section>
 
-          <section className="rounded-[24px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-4 shadow-[var(--urqr-shadow-sm)]">
-            <div className="mb-2 flex items-center justify-between gap-2">
+          <section className="flex min-h-0 flex-1 flex-col rounded-[18px] border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-3 shadow-[var(--urqr-shadow-sm)]">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
               <label
                 htmlFor="customer-assistance-message"
-                className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--urqr-text-muted)]"
+                className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--urqr-text-muted)]"
               >
                 Custom message to captain
               </label>
@@ -274,29 +276,29 @@ export function CustomerAssistancePage({ hotelCode, tableCode }: CustomerAssista
             <textarea
               id="customer-assistance-message"
               maxLength={500}
-              rows={3}
+              rows={2}
               value={customMessage}
               onChange={(event) => {
                 setSubmitted(false);
                 setActiveRequestId(null);
                 setCustomMessage(event.target.value);
               }}
-              placeholder="e.g. Please bring extra lemon or mild raita (optional)..."
-              className="urqr-focus w-full resize-y rounded-2xl border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] px-3 py-3 text-sm text-[var(--urqr-text)] placeholder:text-[var(--urqr-text-muted)]"
+              placeholder="e.g. Extra lemon or mild raita (optional)..."
+              className="urqr-focus w-full resize-none rounded-xl border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] px-3 py-2 text-[13px] text-[var(--urqr-text)] placeholder:text-[var(--urqr-text-muted)]"
             />
 
             {submitted && isRequestAttended ? (
               <p
                 role="status"
                 data-testid="assistance-attended-status"
-                className="mt-3 flex items-center gap-2 rounded-xl border border-[var(--urqr-success-border)] bg-[var(--urqr-success-bg)] px-3 py-2.5 text-sm font-medium text-[var(--urqr-on-success-container)]"
+                className="mt-2 flex items-center gap-2 rounded-xl border border-[var(--urqr-success-border)] bg-[var(--urqr-success-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--urqr-on-success-container)]"
               >
-                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 Your request has been attended.
               </p>
             ) : null}
             {requestMutation.isError ? (
-              <p role="alert" className="mt-3 rounded-xl border border-[#F3D9A4] bg-[#FEF6E7] px-3 py-2.5 text-sm font-medium text-[#92400E]">
+              <p role="alert" className="mt-2 rounded-xl border border-[#F3D9A4] bg-[#FEF6E7] px-2.5 py-1.5 text-xs font-medium text-[#92400E]">
                 {mapCustomerApiError(requestMutation.error).message}
               </p>
             ) : null}
@@ -305,7 +307,7 @@ export function CustomerAssistancePage({ hotelCode, tableCode }: CustomerAssista
               type="button"
               disabled={requestMutation.isPending}
               onClick={() => requestMutation.mutate()}
-              className="urqr-focus mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[var(--urqr-primary)] px-4 py-3 text-sm font-bold uppercase tracking-wide text-[var(--urqr-on-primary)] shadow-[var(--urqr-shadow-sm)] transition-colors hover:bg-[var(--urqr-primary-active)] disabled:cursor-wait disabled:opacity-60"
+              className="urqr-focus mt-2.5 inline-flex min-h-[42px] w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--urqr-primary)] px-4 py-2 text-[13px] font-bold uppercase tracking-wide text-[var(--urqr-on-primary)] shadow-[var(--urqr-shadow-sm)] transition-colors hover:bg-[var(--urqr-primary-active)] disabled:cursor-wait disabled:opacity-60"
             >
               <BellRing className="h-4 w-4" aria-hidden="true" />
               {requestMutation.isPending
@@ -320,29 +322,29 @@ export function CustomerAssistancePage({ hotelCode, tableCode }: CustomerAssista
             {sentRequests.length > 0 ? (
               <div
                 data-testid="assistance-sent-requests"
-                className="mt-3 space-y-2 rounded-2xl border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-3"
+                className="mt-2.5 flex min-h-0 flex-1 flex-col rounded-xl border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-2.5"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--urqr-text-muted)]">
-                    Requests to waiter ({sentRequests.length})
+                <div className="mb-1.5 flex shrink-0 items-center justify-between gap-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--urqr-text-muted)]">
+                    Requests ({sentRequests.length})
                   </p>
                   <span className="text-[10px] font-medium text-[var(--urqr-text-muted)]">
                     Saved until vacate
                   </span>
                 </div>
-                <ul className="space-y-1.5">
+                <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
                   {sentRequests.map((req) => {
                     const attended = req.status === "ATTENDED";
                     return (
                       <li
                         key={req.id}
                         data-testid={`assistance-request-item-${req.id}`}
-                        className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--urqr-border)] bg-[var(--urqr-surface)] px-3 py-2.5 text-xs font-medium text-[var(--urqr-text)]"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--urqr-border)] bg-[var(--urqr-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--urqr-text)]"
                       >
-                        <span className="min-w-0 flex-1 break-words">{req.message}</span>
+                        <span className="min-w-0 flex-1 truncate">{req.message}</span>
                         <span
                           data-testid={`assistance-request-status-${req.id}`}
-                          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
                             attended
                               ? "border-[#CBE3D1] bg-[#EEF7F0] text-[#2A7B46]"
                               : "border-[#F3D9A4] bg-[#FEF6E7] text-[#B45309]"
@@ -362,7 +364,6 @@ export function CustomerAssistancePage({ hotelCode, tableCode }: CustomerAssista
               </div>
             ) : null}
           </section>
-
         </div>
       </MobileShell>
   );

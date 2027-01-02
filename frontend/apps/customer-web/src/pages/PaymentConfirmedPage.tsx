@@ -574,6 +574,9 @@ export function PaymentConfirmedPage({
               detailsMode={order.loyaltyCustomerDetailsMode ?? "OPTIONAL_DETAILS"}
               loyaltyClaimCode={order.loyaltyClaimCode}
               loyaltyClaimValuePaise={order.loyaltyClaimValuePaise}
+              loyaltyEarnedPoints={order.loyaltyEarnedPoints}
+              loyaltyWalletBalance={order.loyaltyWalletBalance}
+              customerName={order.customerName}
               whatsappStatus={order.whatsappStatus}
               whatsappMaskedPhone={order.whatsappMaskedPhone}
               onRefreshOrder={() => void refetch()}
