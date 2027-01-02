@@ -239,6 +239,8 @@ export function KitchenBoardPage({
             activeScreen={activeScreen}
             station={selectedStation}
             stationOptions={stationOptions}
+            isStationLocked={isStationLocked}
+            onStationChange={setSelectedStation}
             isOnline={!resolvedOffline}
             isConnected={isRealtimeConnected}
             soundEnabled={soundEnabled}
@@ -274,48 +276,6 @@ export function KitchenBoardPage({
             />
           ) : (
             <div className="board-main">
-              <div className="board-toolbar" data-testid="kitchen-station-filter">
-                <span className="station-select-wrap">
-                  <span
-                    className={`station-select-dot station-select-dot-${selectedStation.toLowerCase()}`}
-                    aria-hidden="true"
-                  />
-                  <select
-                    data-testid="kitchen-station-select"
-                    aria-label="Kitchen station"
-                    value={selectedStation}
-                    disabled={isStationLocked}
-                    title={
-                      isStationLocked
-                        ? "Station is locked to your assigned kitchen station"
-                        : undefined
-                    }
-                    onChange={(event) => setSelectedStation(event.currentTarget.value)}
-                    className="station-select-native"
-                  >
-                    {stationOptions.map((station) => (
-                      <option key={station.value} value={station.value}>
-                        {station.label}
-                      </option>
-                    ))}
-                  </select>
-                  <svg
-                    aria-hidden="true"
-                    className="station-select-chevron h-[14px] w-[14px]"
-                    viewBox="0 0 20 20"
-                    fill="none"
-                  >
-                    <path
-                      d="m5 7.5 5 5 5-5"
-                      stroke="currentColor"
-                      strokeWidth="1.7"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </span>
-              </div>
-
               {/* Compact Banner Slots (Offline / Reconnecting / P0 Mid-prep Cancel / Errors) */}
               <KitchenBanners
                 isOffline={resolvedOffline}
