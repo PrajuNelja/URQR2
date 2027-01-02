@@ -62,6 +62,7 @@ export function ThermalReceiptSheet({
   totalPaise,
   hasOrder,
   paymentMode,
+  settledBy,
   isPaid,
   receiptNumber,
   paidPaise,
@@ -107,6 +108,7 @@ export function ThermalReceiptSheet({
     sgstPaise,
     taxPaise,
     paymentMode,
+    settledBy,
     isPaid,
     totalPaise: hasOrder ? totalPaise : 0,
     receiptNumber,
@@ -411,14 +413,14 @@ export function ThermalReceiptSheet({
                   data-testid="receipt-barcode"
                   data-barcode-payload={barcode.payload}
                   value={barcode.payload}
-                  size={136}
+                  size={148}
                   level="M"
-                  includeMargin={false}
+                  includeMargin
                   bgColor="#FFFFFF"
                   fgColor="#111827"
                   role="img"
                   aria-label="Receipt QR code"
-                  className="h-[136px] w-[136px]"
+                  className="h-[148px] w-[148px]"
                 />
                 <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[#6B7280]">
                   Scan for full bill

@@ -211,4 +211,40 @@ describe("Feature 4 & 5 Customer Components", () => {
     expect(screen.getByText("मध्यम तीखा")).toBeInTheDocument();
     expect(screen.getByTestId("order-item-status-oi-1")).toHaveTextContent("बन रहा है");
   });
+
+  it("remembers confirmed guest details and wallet summary across screens without forcing re-entry", () => {
+    const qc = createCustomerQueryClient();
+    useSessionStore.getState().setLoyaltyDeviceSession({
+      walletId: "LW-1",
+      guestConfirmed: true,
+      confirmedPhone: "8951239148",
+      walletSummary: {
+        walletId: "LW-1",
+        walletType: "PHONE",
+        customerName: "Shivu",
+        maskedPhone: "+91 ••••• 9148",
+        publicRewardKey: "URQR-RWD-500756",
+        availablePoints: 37,
+        availableValuePaise: 3700,
+      },
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <CheckoutGuestLoyaltyCard
+          scope={{ chairCode: "GRHA4", t: "sec1" }}
+          loyaltyEnabled
+          detailsMode="REQUIRED_DETAILS"
+          customerName="Shivu"
+          customerPhone="8951239148"
+          onCustomerDetailsChange={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("connected-guest-loyalty-summary")).toHaveTextContent("Shivu");
+    expect(screen.getByTestId("connected-guest-loyalty-summary")).toHaveTextContent("37 pts");
+    expect(screen.queryByTestId("guest-name-input")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("edit-phone-typo-btn"));
+    expect(screen.getByTestId("guest-name-input")).toBeInTheDocument();
+  });
 });

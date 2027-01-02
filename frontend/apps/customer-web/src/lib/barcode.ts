@@ -255,6 +255,7 @@ export function buildReceiptBarcode(input: ReceiptBarcodeInput): EncodedBarcode 
   const hotel = formatHotelHeader(input.hotelName);
   const order = formatOrderLabel(input);
   const mode = formatPaymentModeLabel(input.paymentMode, input.isPaid);
+  const billNo = input.billNumber?.trim() || input.receiptNumber?.trim() || order;
   const formatAmt = (paise: number) => `INR ${(Math.max(0, paise) / 100).toFixed(2)}`;
 
   const lines: string[] = [hotel];
@@ -262,9 +263,7 @@ export function buildReceiptBarcode(input: ReceiptBarcodeInput): EncodedBarcode 
     lines.push(`GSTIN : ${input.hotelGstin.trim()}`);
   }
   lines.push("--------------------------------");
-  if (input.billNumber?.trim()) {
-    lines.push(`BILL  : ${input.billNumber.trim()}`);
-  }
+  lines.push(`BILL  : ${billNo}`);
   lines.push(`ORDER : #${order}`);
   if (input.formattedTimestamp?.trim()) {
     lines.push(`DATE  : ${input.formattedTimestamp.trim()}`);
@@ -275,7 +274,7 @@ export function buildReceiptBarcode(input: ReceiptBarcodeInput): EncodedBarcode 
   if (input.items && input.items.length > 0) {
     lines.push("--------------------------------");
     input.items.forEach((item, index) => {
-      const cleanName = item.name.trim().replace(/\s+/g, " ").toUpperCase();
+      const cleanName = sanitizeAsciiPayload(item.name.trim().replace(/\s+/g, " ")).toUpperCase();
       const qty = Math.max(1, item.quantity);
       const unitPaise =
         typeof item.unitPricePaise === "number"
@@ -284,12 +283,12 @@ export function buildReceiptBarcode(input: ReceiptBarcodeInput): EncodedBarcode 
             ? Math.round(item.lineTotalPaise / qty)
             : undefined;
       const unitPart =
-        typeof unitPaise === "number" ? ` @ ${formatAmt(unitPaise)}` : "";
+        typeof unitPaise === "number" ? ` x ${formatAmt(unitPaise)}` : "";
       const pricePart =
         typeof item.lineTotalPaise === "number"
           ? ` = ${formatAmt(item.lineTotalPaise)}`
           : "";
-      lines.push(`${index + 1}. ${cleanName} (${qty}x${unitPart})${pricePart}`);
+      lines.push(`${index + 1}. ${cleanName} (${qty}${unitPart})${pricePart}`);
     });
   }
   lines.push("--------------------------------");
@@ -299,24 +298,31 @@ export function buildReceiptBarcode(input: ReceiptBarcodeInput): EncodedBarcode 
   if (typeof input.discountPaise === "number" && input.discountPaise > 0) {
     lines.push(`DISC  : -${formatAmt(input.discountPaise)}`);
   }
-  if (typeof input.cgstPaise === "number" && input.cgstPaise > 0) {
-    lines.push(`CGST  : ${formatAmt(input.cgstPaise)}`);
+  const cgstPaise = typeof input.cgstPaise === "number" ? Math.max(0, input.cgstPaise) : 0;
+  const sgstPaise = typeof input.sgstPaise === "number" ? Math.max(0, input.sgstPaise) : 0;
+  const totalTaxPaise = typeof input.taxPaise === "number" ? Math.max(0, input.taxPaise) : 0;
+  const otherTaxPaise = Math.max(0, totalTaxPaise - cgstPaise - sgstPaise);
+  if (cgstPaise > 0) {
+    lines.push(`CGST  : ${formatAmt(cgstPaise)}`);
   }
-  if (typeof input.sgstPaise === "number" && input.sgstPaise > 0) {
-    lines.push(`SGST  : ${formatAmt(input.sgstPaise)}`);
+  if (sgstPaise > 0) {
+    lines.push(`SGST  : ${formatAmt(sgstPaise)}`);
   }
-  if (typeof input.taxPaise === "number" && input.taxPaise > 0) {
-    lines.push(`TAX   : ${formatAmt(input.taxPaise)}`);
+  if (otherTaxPaise > 0 || (cgstPaise === 0 && sgstPaise === 0 && totalTaxPaise > 0)) {
+    lines.push(`GST   : ${formatAmt(otherTaxPaise > 0 ? otherTaxPaise : totalTaxPaise)}`);
   }
   lines.push(`TOTAL : ${formatAmt(input.totalPaise)}`);
   lines.push("--------------------------------");
   lines.push(`STATUS: ${input.isPaid ? "PAID" : "UNPAID"}`);
   lines.push(`MODE  : ${mode}`);
+  if (input.settledBy?.trim()) {
+    lines.push(`STAFF : ${sanitizeAsciiPayload(input.settledBy.trim())}`);
+  }
   if (input.receiptNumber?.trim()) {
     lines.push(`REF   : ${input.receiptNumber.trim()}`);
   }
 
-  const payload = lines.join("\n");
+  const payload = sanitizeAsciiPayload(lines.join("\n"));
   try {
     const pathParts: string[] = [];
     const mockCanvas = {
