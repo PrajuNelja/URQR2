@@ -182,13 +182,14 @@ export async function splitChairOrders(
 
 export async function splitChairBillGroup(
   chairCode: string,
+  chairCodes: string[],
   reason: string,
   idempotencyKey: string,
 ): Promise<ChairOperationResult> {
   const source = requireChairCode(chairCode);
   const response = await apiClient.post<unknown>(
     `/chair-operations/${encodeURIComponent(source)}/split-bill`,
-    { reason: requireReason(reason) },
+    { chairCodes: Array.from(new Set(chairCodes.map(requireChairCode))), reason: requireReason(reason) },
     { headers: { "Idempotency-Key": idempotencyKey } },
   );
   return ChairOperationResultSchema.parse(response.data);

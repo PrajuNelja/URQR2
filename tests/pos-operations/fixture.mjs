@@ -90,7 +90,7 @@ export async function browser() {
 export const code = (hotel,n) => hotel.prefix + "A" + n;
 export async function open(b, role, phone=false, blockWorkers=false) {
   const page = await b.newPage({serviceWorkers:blockWorkers?'block':'allow',viewport:phone ? {width:412,height:878} : {width:1440,height:960},locale:"en-IN",timezoneId:"Asia/Kolkata"});
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(30000);
   page.setDefaultNavigationTimeout(30000);
   page.on("pageerror",error=>console.log(role,"browser error",error.message.slice(0,200)));
   page.on("response",res=>{

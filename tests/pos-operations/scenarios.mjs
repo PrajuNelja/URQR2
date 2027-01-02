@@ -859,3 +859,31 @@ scenarios[26]=async t=>{
   assert.equal(data.members.filter(row=>row.active).length,2);
   assert.equal(count(data,"CHAIR_BILLS_MERGED"),1);
 };
+
+scenarios[27]=async t=>{
+  await link(t.m,"Chairs").click();
+  await t.op("Merge",[1,2,3,4,5],{p:t.m});
+  const before=await t.step("five-chair-group-before-partial-split","manager","waiter");
+  const group=before.groups.find(row=>row.status==="OPEN");
+  assert.ok(group);
+  assert.equal(before.members.filter(row=>row.bill_group_id===group.id && row.active).length,5);
+  await click(t.m,"Chair actions for "+t.code(1));
+  const dialog=t.m.getByRole("dialog",{name:/Chair actions/});
+  await click(dialog,"Split");
+  await dialog.getByRole("checkbox",{name:new RegExp(t.code(2))}).check();
+  await dialog.locator("textarea").fill("Guests requested two chairs to separate");
+  const [response]=await Promise.all([
+    t.m.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/chair-operations/"+t.code(1)+"/split-bill")),
+    dialog.locator("button[type=submit]").click(),
+  ]);
+  assert.equal(response.status(),200,(await response.json()).message);
+  await expect(tid(t.m,"waiter-chair-operation-success")).toContainText(t.code(1)+", "+t.code(2));
+  await click(t.m,"Done");
+  const after=await t.step("two-chair-partial-split","manager","waiter");
+  assert.equal(after.groups.find(row=>row.id===group.id).status,"OPEN");
+  assert.deepEqual(after.members.filter(row=>row.bill_group_id===group.id && row.active).map(row=>row.chair_code).sort(),
+    [t.code(3),t.code(4),t.code(5)].sort());
+  assert.deepEqual(after.members.filter(row=>row.bill_group_id===group.id && !row.active).map(row=>row.chair_code).sort(),
+    [t.code(1),t.code(2)].sort());
+  assert.equal(count(after,"CHAIR_BILLS_SPLIT"),1);
+};

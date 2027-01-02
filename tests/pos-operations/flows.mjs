@@ -88,7 +88,10 @@ export class Dining {
   }
   async start() {
     this.h=await setup("Scenario " + this.id,this.id===26);
-    const [w,m,k,d]=await Promise.all([this.staff("waiter"),this.staff("manager"),this.staff("cook"),this.staff("display","cook",kds)]);
+    const w=await this.staff("waiter");
+    const m=await this.staff("manager");
+    const k=await this.staff("cook");
+    const d=await this.staff("display","cook",kds);
     Object.assign(this,{w,m,k,d});
     await Promise.all([tid(w,"waiter-floor-page").waitFor(),link(m,"Chairs").waitFor(),k.getByRole("region",{name:"Queued column"}).waitFor(),d.getByRole("region",{name:"Queued orders"}).waitFor()]);
     assert.equal(this.data().orders.length,0);
@@ -171,6 +174,8 @@ export class Dining {
       }
     } else if(action==="Transfer") {
       await dialog.getByRole("combobox").selectOption(this.code(chairs[1]));
+    } else if(action==="Split") {
+      for(const checkbox of await dialog.getByRole("checkbox").all()) await checkbox.check();
     }
     await dialog.locator("textarea").fill("Guests requested "+action.toLowerCase());
     const [res]=await Promise.all([

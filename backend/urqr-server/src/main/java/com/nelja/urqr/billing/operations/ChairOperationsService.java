@@ -218,7 +218,7 @@ public class ChairOperationsService {
     /** End a shared bill group and leave every order attached to its current chair. */
     @Transactional
     public OperationResult splitBillGroup(String hotelId, String actorId, String callerRole,
-            String chairCode, String reason, String idempotencyKey) {
+            String chairCode, List<String> requestedChairCodes, String reason, String idempotencyKey) {
         rls.bindHotel(hotelId);
         validateReason(reason);
         String normalizedChairCode = normalizeCode(chairCode);
@@ -234,11 +234,21 @@ public class ChairOperationsService {
 
         String expectedGroupId = activeBillGroupId(hotelId, source.id());
         if (expectedGroupId == null) throw conflict("This chair is not part of an open shared bill");
-        List<String> chairCodes = billGroupChairCodes(hotelId, expectedGroupId);
-        if (chairCodes.size() < 2) throw conflict("The shared bill no longer has multiple chairs");
+        List<String> memberChairCodes = billGroupChairCodes(hotelId, expectedGroupId);
+        if (memberChairCodes.size() < 2) throw conflict("The shared bill no longer has multiple chairs");
+        List<String> chairCodes = requestedChairCodes == null || requestedChairCodes.isEmpty()
+                ? memberChairCodes
+                : requestedChairCodes.stream().map(ChairOperationsService::normalizeCode).distinct().toList();
+        if (requestedChairCodes != null && chairCodes.size() != requestedChairCodes.size()) {
+            throw bad("Split chair codes must be unique");
+        }
+        if (chairCodes.isEmpty() || chairCodes.stream().anyMatch(code -> !memberChairCodes.contains(code))) {
+            throw bad("Choose chairs that belong to the current shared bill");
+        }
+        boolean splitEntireGroup = chairCodes.size() == memberChairCodes.size();
 
-        List<Chair> chairs = lockChairs(hotelId, chairCodes);
-        if (chairs.size() != chairCodes.size()) throw conflict("A chair in the shared bill changed; retry the split");
+        List<Chair> chairs = lockChairs(hotelId, memberChairCodes);
+        if (chairs.size() != memberChairCodes.size()) throw conflict("A chair in the shared bill changed; retry the split");
         assertWaiterAssignedToAll(hotelId, actorId, callerRole, chairs);
         if (!expectedGroupId.equals(activeBillGroupId(hotelId, source.id()))) {
             throw conflict("The shared bill changed; refresh and retry the split");
@@ -249,7 +259,9 @@ public class ChairOperationsService {
             Session session = activeSession(hotelId, chair.id(), true);
             if (session != null) sessions.add(session);
         }
-        List<SplitGroupOrder> orders = billGroupOrders(hotelId, expectedGroupId);
+        List<Chair> selectedChairs = chairs.stream().filter(chair -> chairCodes.contains(chair.chairCode())).toList();
+        List<SplitGroupOrder> orders = billGroupOrders(hotelId, expectedGroupId).stream()
+                .filter(order -> chairCodes.contains(order.chairCode())).toList();
         List<String> orderIds = orders.stream().map(SplitGroupOrder::id).toList();
         lockOrders(hotelId, orderIds);
         for (Session session : sessions) assertNoActivePayment(hotelId, session.id());
@@ -264,20 +276,39 @@ public class ChairOperationsService {
             throw conflict("Finish or cancel the current shared payment before splitting the bill");
         }
 
-        int closed = jdbc.update("""
-                UPDATE chair_bill_group SET status = 'SPLIT', closed_at = clock_timestamp(), version = version + 1
-                 WHERE hotel_id = ? AND id = ? AND status = 'OPEN'
-                """, hotelId, expectedGroupId);
-        if (closed != 1) throw conflict("The shared bill is no longer open");
-        com.nelja.urqr.common.access.ChairBillMembership.releaseUnusedVisits(jdbc, hotelId, expectedGroupId);
-        jdbc.update("""
-                UPDATE chair_bill_group_order SET active = FALSE, removed_at = clock_timestamp()
-                 WHERE hotel_id = ? AND bill_group_id = ? AND active = TRUE
-                """, hotelId, expectedGroupId);
-        jdbc.update("""
-                UPDATE chair_bill_group_member SET active = FALSE, removed_at = clock_timestamp()
-                 WHERE hotel_id = ? AND bill_group_id = ? AND active = TRUE
-                """, hotelId, expectedGroupId);
+        if (splitEntireGroup) {
+            int closed = jdbc.update("""
+                    UPDATE chair_bill_group SET status = 'SPLIT', closed_at = clock_timestamp(), version = version + 1
+                     WHERE hotel_id = ? AND id = ? AND status = 'OPEN'
+                    """, hotelId, expectedGroupId);
+            if (closed != 1) throw conflict("The shared bill is no longer open");
+            com.nelja.urqr.common.access.ChairBillMembership.releaseUnusedVisits(jdbc, hotelId, expectedGroupId);
+            jdbc.update("""
+                    UPDATE chair_bill_group_order SET active = FALSE, removed_at = clock_timestamp()
+                     WHERE hotel_id = ? AND bill_group_id = ? AND active = TRUE
+                    """, hotelId, expectedGroupId);
+            jdbc.update("""
+                    UPDATE chair_bill_group_member SET active = FALSE, removed_at = clock_timestamp()
+                     WHERE hotel_id = ? AND bill_group_id = ? AND active = TRUE
+                    """, hotelId, expectedGroupId);
+        } else {
+            jdbc.update("UPDATE chair_bill_group SET version = version + 1 WHERE hotel_id = ? AND id = ? AND status = 'OPEN'",
+                    hotelId, expectedGroupId);
+            for (Chair chair : selectedChairs) {
+                jdbc.update("""
+                        UPDATE chair_bill_group_order order_link
+                           SET active = FALSE, removed_at = clock_timestamp()
+                          FROM pos_order order_row
+                         WHERE order_link.hotel_id = ? AND order_link.bill_group_id = ? AND order_link.active = TRUE
+                           AND order_row.hotel_id = order_link.hotel_id AND order_row.id = order_link.order_id
+                           AND order_row.chair_id = ?
+                        """, hotelId, expectedGroupId, chair.id());
+                jdbc.update("""
+                        UPDATE chair_bill_group_member SET active = FALSE, removed_at = clock_timestamp()
+                         WHERE hotel_id = ? AND bill_group_id = ? AND chair_id = ? AND active = TRUE
+                        """, hotelId, expectedGroupId, chair.id());
+            }
+        }
 
         for (SplitGroupOrder order : orders) {
             outbox.enqueue(hotelId, "CHAIR_BILL_GROUP_CHANGED", "Order", order.id(),
@@ -288,7 +319,8 @@ public class ChairOperationsService {
                             "updatedAt", Instant.now().toString()));
         }
         audit.record(hotelId, actorId, "CHAIR_BILLS_SPLIT", "ChairBillGroup", expectedGroupId,
-                String.join(",", chairCodes), reason.trim());
+                String.join(",", chairCodes), splitEntireGroup ? reason.trim()
+                        : "Selected chairs separated; remaining chairs stay merged: " + reason.trim());
         OperationResult result = new OperationResult("SPLIT", chairCodes, normalizedChairCode,
                 sessions.stream().map(Session::id).toList(), orderIds, expectedGroupId, Instant.now());
         saveResult(hotelId, idempotencyKey, result);

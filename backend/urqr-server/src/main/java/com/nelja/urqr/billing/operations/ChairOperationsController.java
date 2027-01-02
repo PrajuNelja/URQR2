@@ -118,7 +118,7 @@ public class ChairOperationsController {
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 96) String idempotencyKey,
             @Valid @RequestBody SplitBillRequest request) {
         return operations.splitBillGroup(tenant.hotelId(jwt), tenant.userId(jwt), tenant.role(jwt), chairCode,
-                request.reason(), idempotencyKey);
+                request.chairCodes(), request.reason(), idempotencyKey);
     }
 
     @Operation(summary = "Get the active session and bill-group state for a chair")
@@ -141,5 +141,6 @@ public class ChairOperationsController {
             @NotEmpty @Size(max = 100) List<@NotBlank @Size(max = 96) String> orderIds,
             @NotBlank @Size(max = 500) String reason) { }
 
-    public record SplitBillRequest(@NotBlank @Size(max = 500) String reason) { }
+    public record SplitBillRequest(List<@NotBlank @Size(max = 32) String> chairCodes,
+            @NotBlank @Size(max = 500) String reason) { }
 }

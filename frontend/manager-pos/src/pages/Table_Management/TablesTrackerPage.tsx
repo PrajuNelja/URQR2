@@ -409,14 +409,14 @@ export function TablesTrackerPage({
                     type="button"
                     data-testid={isMergedGroup ? `pos-bill-group-card-${chair.billGroupId}` : `pos-chair-card-${chair.chairCode}`}
                     onClick={() => handleChairClick(chair)}
-                    className={`group relative w-full overflow-hidden rounded-2xl border bg-[#FFFDF9] dark:bg-[#251D17] text-left shadow-xs transition hover:shadow-md cursor-pointer flex flex-col justify-between min-h-[172px] ${meta.cardBorderClass}`}
+                    className={`group relative w-full h-[172px] overflow-hidden rounded-2xl border bg-[#FFFDF9] dark:bg-[#251D17] text-left shadow-xs transition hover:shadow-md cursor-pointer flex flex-col justify-between ${meta.cardBorderClass}`}
                   >
                   <span
                     aria-hidden="true"
                     className={`absolute left-0 top-0 bottom-0 w-1.5 ${meta.stripeClass}`}
                   />
 
-                  <div className="px-4 pt-3.5 pb-3 pl-5 flex flex-col items-center gap-2.5 flex-1 justify-between">
+                  <div className="min-h-0 px-4 pt-3 pb-1 pl-5 flex flex-col items-center gap-1 flex-1 justify-between">
                     <div className="w-full flex justify-end">
                       <span
                         className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${meta.badgeClass}`}
@@ -425,19 +425,19 @@ export function TablesTrackerPage({
                       </span>
                     </div>
 
-                    <div className="flex w-full min-w-0 flex-col items-center gap-1.5 my-1">
+                    <div className="flex w-full min-w-0 flex-col items-center gap-0.5">
                       {isMergedGroup
-                        ? <GitMerge size={38} className={`w-10 h-10 ${meta.iconClass}`} aria-hidden="true" />
+                        ? <GitMerge size={24} className={`w-6 h-6 ${meta.iconClass}`} aria-hidden="true" />
                         : <Armchair size={40} className={`w-10 h-10 ${meta.iconClass}`} aria-hidden="true" />}
-                      <span className="text-lg font-extrabold tracking-tight text-[#2B1F17] dark:text-[#F5EEE0]">
+                      <span className={`${isMergedGroup ? "text-sm" : "text-lg"} font-extrabold tracking-tight text-[#2B1F17] dark:text-[#F5EEE0] leading-tight`}>
                         {isMergedGroup ? "Merged chairs" : chair.chairCode}
                       </span>
-                      {isMergedGroup && <span className="max-w-full whitespace-normal [overflow-wrap:anywhere] text-center text-[11px] font-semibold text-[#78695B] dark:text-[#BFAEA0]">{chair.billGroupChairCodes?.join(" · ")}</span>}
-                      {isMergedGroup && (chair.billGroupWaiterNames?.length ?? 0) > 0 && <span className="max-w-full whitespace-normal [overflow-wrap:anywhere] text-center text-[10px] text-[#78695B] dark:text-[#BFAEA0]">Waiters: {chair.billGroupWaiterNames?.join(", ")}</span>}
+                      {isMergedGroup && <span title={chair.billGroupChairCodes?.join(" · ")} className="line-clamp-2 max-h-5 max-w-full break-all text-center text-[9px] font-semibold leading-[10px] text-[#78695B] dark:text-[#BFAEA0]">{chair.billGroupChairCodes?.join(" · ")}</span>}
+                      {isMergedGroup && (chair.billGroupWaiterNames?.length ?? 0) > 0 && <span title={chair.billGroupWaiterNames?.join(", ")} className="line-clamp-1 max-w-full text-center text-[8px] leading-[10px] text-[#78695B] dark:text-[#BFAEA0]">Waiters: {chair.billGroupWaiterNames?.map((name) => name.split("@")[0]).join(", ")}</span>}
                     </div>
                   </div>
 
-                  <div className="w-full px-4 py-2.5 pl-5 border-t border-[#E6DEC8]/80 dark:border-[#43352A] bg-[#FAF3E6]/85 dark:bg-[#2E241C] flex items-center justify-between gap-2 text-xs">
+                  <div className="w-full h-9 shrink-0 px-4 pl-5 border-t border-[#E6DEC8]/80 dark:border-[#43352A] bg-[#FAF3E6]/85 dark:bg-[#2E241C] flex items-center justify-between gap-2 text-xs">
                     <span
                       className={`font-bold ${
                         isOccupied

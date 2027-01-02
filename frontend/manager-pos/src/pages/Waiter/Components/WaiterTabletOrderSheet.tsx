@@ -215,20 +215,22 @@ export function WaiterOrderSheet({
                 <ArrowLeft size={18} strokeWidth={2.2} aria-hidden="true" />
               </button>
 
-              <span
-                className={`w-9 h-9 lg:w-11 lg:h-11 rounded-xl border flex items-center justify-center shrink-0 ${
-                  activeCall
-                    ? "bg-[#FEF6E7] border-[#D97706] text-[#B45309]"
-                    : stateMeta.tabletopClass
-                }`}
-              >
-                <Armchair size={20} strokeWidth={2} aria-hidden="true" />
-              </span>
-
-              <div className="min-w-0 flex-1">
-                <h2 className="text-sm lg:text-base xl:text-lg 2xl:text-xl font-extrabold tracking-tight text-[#2B1F17] dark:text-[#F5EEE0] leading-tight truncate">
+              <div className="flex min-w-0 flex-col items-center gap-0.5">
+                <span
+                  className={`w-9 h-9 lg:w-11 lg:h-11 rounded-xl border flex items-center justify-center shrink-0 ${
+                    activeCall
+                      ? "bg-[#FEF6E7] border-[#D97706] text-[#B45309]"
+                      : stateMeta.tabletopClass
+                  }`}
+                >
+                  <Armchair size={20} strokeWidth={2} aria-hidden="true" />
+                </span>
+                <h2 className="max-w-24 text-[10px] font-extrabold tracking-tight text-[#2B1F17] dark:text-[#F5EEE0] leading-tight truncate">
                   {formatWaiterFloorChairLabel(table.tableCode)}
                 </h2>
+              </div>
+
+              <div className="min-w-0 flex-1">
                 {(displayOrderNumber || sourceMeta) && (
                   <p className="text-[10.5px] lg:text-xs xl:text-[13px] font-mono text-[#78695B] dark:text-[#BFAEA0] leading-tight truncate">
                     {[

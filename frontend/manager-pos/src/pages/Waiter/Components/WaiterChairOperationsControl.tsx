@@ -85,6 +85,7 @@ export function WaiterChairOperationsControl({
   const [history, setHistory] = useState<Array<{ mergedAt: string; detail: string }>>([]);
   const [sourceBillGroupId, setSourceBillGroupId] = useState<string | null>(null);
   const [sourceBillGroupChairCodes, setSourceBillGroupChairCodes] = useState<string[]>([]);
+  const [selectedSplitChairCodes, setSelectedSplitChairCodes] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -141,6 +142,7 @@ export function WaiterChairOperationsControl({
           setSourceSessionActive(session.active);
           setSourceBillGroupId(session.billGroupId);
           setSourceBillGroupChairCodes(session.billGroupChairCodes);
+          setSelectedSplitChairCodes([sourceChairCode]);
           setMergeChairCodes(
             session.billGroupId && session.billGroupChairCodes.length > 0
               ? session.billGroupChairCodes
@@ -206,6 +208,7 @@ export function WaiterChairOperationsControl({
     setReason("");
     setSourceBillGroupId(null);
     setSourceBillGroupChairCodes([]);
+    setSelectedSplitChairCodes([sourceChairCode]);
     setErrorMessage(null);
     setSuccessMessage(null);
     idempotencyRef.current = null;
@@ -289,6 +292,10 @@ export function WaiterChairOperationsControl({
       setErrorMessage("Select at least two assigned chairs to merge.");
       return;
     }
+    if (isGroupSplit && selectedSplitChairCodes.length === 0) {
+      setErrorMessage("Select at least one chair to separate.");
+      return;
+    }
     if (action === "SPLIT" && !isGroupSplit && selectedOrderIds.length === 0) {
       setErrorMessage("Select at least one unpaid order to split.");
       return;
@@ -300,6 +307,7 @@ export function WaiterChairOperationsControl({
       targetChairCode: action === "MERGE" ? sourceChairCode : resolvedTargetChairCode,
       mergeChairCodes: [...mergeChairCodes].sort(),
       selectedOrderIds: [...selectedOrderIds].sort(),
+      selectedSplitChairCodes: [...selectedSplitChairCodes].sort(),
       sourceBillGroupId,
       reason: reason.trim(),
     });
@@ -332,9 +340,9 @@ export function WaiterChairOperationsControl({
           ? "Merge request sent. The other assigned Waiter must accept, or a Manager can approve it."
           : "The selected chairs now share one bill. Guests can pay together or split the bill before payment.");
       } else if (isGroupSplit) {
-        await splitChairBillGroup(sourceChairCode, reason, idempotencyKey);
+        await splitChairBillGroup(sourceChairCode, selectedSplitChairCodes, reason, idempotencyKey);
         setSuccessMessage(
-          "The shared bill was split. Each order stays with its original chair for separate payment.",
+          `${selectedSplitChairCodes.join(", ")} separated. The remaining chairs stay together on their shared bill.`,
         );
       } else {
         await splitChairOrders(
@@ -379,7 +387,7 @@ export function WaiterChairOperationsControl({
       : action === "MERGE"
         ? "Merge chairs"
         : isGroupSplit
-          ? "Split shared bill"
+          ? "Split selected chairs"
           : "Split selected orders";
 
   return (
@@ -558,16 +566,17 @@ export function WaiterChairOperationsControl({
                 ) : action === "SPLIT" && isGroupSplit ? (
                   <section className="space-y-2 rounded-xl border border-[#E6DEC8] bg-[#FAF3E6]/70 p-3 dark:border-[#43352A] dark:bg-[#2E241C]/70">
                     <h3 className="text-xs font-extrabold text-[#3B2A1E] dark:text-[#F5EEE0]">
-                      Separate the shared bill
+                      Choose chairs to separate
                     </h3>
                     <p className="text-xs text-[#78695B] dark:text-[#BFAEA0]">
-                      This returns the open bill to separate chairs. Orders stay on the chairs where they were placed, so each guest can pay their own bill.
+                      Selected chairs get their own bills. The other chairs stay together on the shared bill.
                     </p>
-                    <div className="flex flex-wrap gap-1.5" aria-label="Chairs in shared bill">
+                    <div className="flex flex-wrap gap-1.5" aria-label="Select chairs to separate">
                       {sourceBillGroupChairCodes.map((code) => (
-                        <span key={code} className="rounded-full border border-[#E6DEC8] bg-white px-2.5 py-1 text-[11px] font-bold text-[#78695B] dark:border-[#43352A] dark:bg-[#251D17] dark:text-[#D7CBB5]">
+                        <label key={code} className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[11px] font-bold ${selectedSplitChairCodes.includes(code) ? "border-[#8A5634] bg-[#8A5634] text-white" : "border-[#E6DEC8] bg-white text-[#78695B] dark:border-[#43352A] dark:bg-[#251D17] dark:text-[#D7CBB5]"}`}>
+                          <input type="checkbox" checked={selectedSplitChairCodes.includes(code)} onChange={(event) => setSelectedSplitChairCodes((current) => event.target.checked ? [...current, code] : current.filter((value) => value !== code))} className="accent-[#8A5634]" />
                           {code}
-                        </span>
+                        </label>
                       ))}
                     </div>
                   </section>
@@ -705,6 +714,7 @@ export function WaiterChairOperationsControl({
                     (action !== "MERGE" && !isGroupSplit && !resolvedTargetChairCode) ||
                     reason.trim().length === 0 ||
                     (action === "MERGE" && mergeChairCodes.length < 2) ||
+                    (isGroupSplit && selectedSplitChairCodes.length === 0) ||
                     (action === "SPLIT" && !isGroupSplit && selectedOrderIds.length === 0)
                   }
                   className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#8A5634] px-4 text-xs font-extrabold text-[#FFFDF9] transition hover:bg-[#71452B] disabled:cursor-not-allowed disabled:opacity-50"

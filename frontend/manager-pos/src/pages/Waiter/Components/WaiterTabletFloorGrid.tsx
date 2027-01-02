@@ -281,8 +281,7 @@ export function WaiterTabletFloorGrid({
                     <span className="text-sm lg:text-lg xl:text-xl 2xl:text-2xl font-extrabold tracking-tight text-[#2B1F17] dark:text-[#F5EEE0] truncate max-w-full">
                       {isMergedGroup ? "Merged chairs" : formatWaiterFloorChairLabel(table.tableCode)}
                     </span>
-                    {isMergedGroup && <span className="max-w-full whitespace-normal break-words text-center text-[9px] lg:text-[10px] font-semibold text-[#78695B] dark:text-[#BFAEA0]">{table.billGroupChairCodes?.join(" · ")}</span>}
-                    {isMergedGroup && (table.billGroupWaiterNames?.length ?? 0) > 0 && <span className="max-w-full whitespace-normal break-words text-center text-[8px] lg:text-[9px] text-[#78695B] dark:text-[#BFAEA0]">Waiters: {table.billGroupWaiterNames?.join(", ")}</span>}
+                    {isMergedGroup && <span title={table.billGroupChairCodes?.join(" · ")} className="line-clamp-2 max-w-full break-all text-center text-[9px] lg:text-[10px] font-semibold text-[#78695B] dark:text-[#BFAEA0]">{table.billGroupChairCodes?.join(" · ")}</span>}
                   </div>
 
                   <div className="pl-2.5 lg:pl-3.5 pr-1.5 lg:pr-2.5 py-1.5 lg:py-2 xl:py-2.5 bg-[#FAF3E6]/70 dark:bg-[#2E241C]/70 border-t border-[#E6DEC8] dark:border-[#43352A] flex items-center justify-between gap-1 text-[9.5px] lg:text-[11px] xl:text-xs min-w-0">
