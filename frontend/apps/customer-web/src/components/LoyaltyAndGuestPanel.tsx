@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   CheckCircle2,
@@ -38,6 +38,8 @@ export interface CheckoutGuestLoyaltyCardProps {
   detailsMode?: string | null;
   customerName: string;
   customerPhone: string;
+  serverGuestName?: string | null;
+  serverMaskedPhone?: string | null;
   maxRedeemBillPaise?: number;
   pointsRedeemEnabled?: boolean;
   onCustomerDetailsChange: (next: {
@@ -59,6 +61,8 @@ export function CheckoutGuestLoyaltyCard({
   detailsMode = "OPTIONAL_DETAILS",
   customerName,
   customerPhone,
+  serverGuestName,
+  serverMaskedPhone,
   maxRedeemBillPaise = 0,
   pointsRedeemEnabled = false,
   onCustomerDetailsChange,
@@ -72,9 +76,13 @@ export function CheckoutGuestLoyaltyCard({
   const anonymousToken = useSessionStore((s) => s.anonymousLoyaltyToken);
   const passkeyCredId = useSessionStore((s) => s.loyaltyPasskeyCredentialId);
   const savedWalletId = useSessionStore((s) => s.loyaltyWalletId);
+  const guestConfirmed = useSessionStore((s) => s.loyaltyGuestConfirmed);
+  const confirmedPhone = useSessionStore((s) => s.loyaltyConfirmedPhone);
+  const storedWalletSummary = useSessionStore((s) => s.loyaltyWalletSummary);
   const setLoyaltyDeviceSession = useSessionStore((s) => s.setLoyaltyDeviceSession);
 
   const [skippedDetails, setSkippedDetails] = useState(false);
+  const [isEditingDetails, setIsEditingDetails] = useState(false);
   const [phoneConfirmed, setPhoneConfirmed] = useState(false);
   const [wallet, setWallet] = useState<PublicWalletView | null>(null);
   const [rewardKeyInput, setRewardKeyInput] = useState("");
@@ -87,6 +95,82 @@ export function CheckoutGuestLoyaltyCard({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const autoLookedPhoneRef = useRef<string | null>(null);
+
+  const resolvedWallet: PublicWalletView | null = useMemo(
+    () =>
+      wallet ??
+      (storedWalletSummary &&
+      !isNoDetailsMode &&
+      (!customerPhone.trim() ||
+        !confirmedPhone ||
+        customerPhone.replace(/\D/g, "").slice(-10) ===
+          confirmedPhone.replace(/\D/g, "").slice(-10))
+        ? {
+            walletId: storedWalletSummary.walletId,
+            walletType: storedWalletSummary.walletType,
+            customerName: storedWalletSummary.customerName ?? null,
+            maskedPhone: storedWalletSummary.maskedPhone ?? null,
+            publicRewardKey: storedWalletSummary.publicRewardKey ?? null,
+            pointsBalance: storedWalletSummary.availablePoints,
+            lockedPoints: 0,
+            availablePoints: storedWalletSummary.availablePoints,
+            availableValuePaise: storedWalletSummary.availableValuePaise,
+          }
+        : null),
+    [confirmedPhone, customerPhone, isNoDetailsMode, storedWalletSummary, wallet],
+  );
+
+  useEffect(() => {
+    if (!loyaltyEnabled || isNoDetailsMode || isEditingDetails) return;
+    const trimmed = customerPhone.trim();
+    const digits = trimmed.replace(/\D/g, "");
+    if (digits.length < 10 || resolvedWallet) return;
+    const lookupKey = `${scope.chairCode ?? scope.tableCode ?? ""}:${digits}`;
+    if (autoLookedPhoneRef.current === lookupKey) return;
+    autoLookedPhoneRef.current = lookupKey;
+    let cancelled = false;
+    void lookupPublicLoyaltyWallet(scope, { phone: trimmed })
+      .then((found) => {
+        if (cancelled) return;
+        setWallet(found);
+        setPhoneConfirmed(true);
+        setLoyaltyDeviceSession({
+          walletId: found?.walletId ?? null,
+          guestConfirmed: true,
+          confirmedPhone: trimmed,
+          walletSummary: found
+            ? {
+                walletId: found.walletId,
+                walletType: found.walletType,
+                customerName: found.customerName ?? null,
+                maskedPhone: found.maskedPhone ?? null,
+                publicRewardKey: found.publicRewardKey ?? null,
+                availablePoints: found.availablePoints,
+                availableValuePaise: found.availableValuePaise,
+              }
+            : null,
+        });
+        if (found?.walletId) {
+          onRedeemSelectionChange?.({ walletId: found.walletId, discountPaise: 0 });
+        }
+      })
+      .catch(() => {
+        // Ignore silent auto-lookup error; manual Check remains available
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    customerPhone,
+    isEditingDetails,
+    isNoDetailsMode,
+    loyaltyEnabled,
+    onRedeemSelectionChange,
+    resolvedWallet,
+    scope,
+    setLoyaltyDeviceSession,
+  ]);
 
   if (!loyaltyEnabled && isNoDetailsMode) {
     return null;
@@ -102,6 +186,23 @@ export function CheckoutGuestLoyaltyCard({
       const found = await lookupPublicLoyaltyWallet(scope, { phone: cleanPhone });
       setWallet(found);
       setPhoneConfirmed(true);
+      setIsEditingDetails(false);
+      setLoyaltyDeviceSession({
+        walletId: found?.walletId ?? null,
+        guestConfirmed: true,
+        confirmedPhone: cleanPhone,
+        walletSummary: found
+          ? {
+              walletId: found.walletId,
+              walletType: found.walletType,
+              customerName: found.customerName ?? null,
+              maskedPhone: found.maskedPhone ?? null,
+              publicRewardKey: found.publicRewardKey ?? null,
+              availablePoints: found.availablePoints,
+              availableValuePaise: found.availableValuePaise,
+            }
+          : null,
+      });
       onRedeemSelectionChange?.({
         walletId: found?.walletId,
         discountPaise: 0,
@@ -222,9 +323,9 @@ export function CheckoutGuestLoyaltyCard({
         Math.round((Number.parseFloat(redeemRupees || "0") || 0) * 100),
       );
       onRedeemSelectionChange?.({
-        walletId: wallet?.walletId,
+        walletId: resolvedWallet?.walletId,
         otpChallengeId: res.challengeId,
-        discountPaise: paise > 0 ? paise : wallet?.availableValuePaise ?? 0,
+        discountPaise: paise > 0 ? paise : resolvedWallet?.availableValuePaise ?? 0,
       });
       setStatusMsg("OTP verified — points ready to redeem!");
     } catch (e) {
@@ -236,7 +337,7 @@ export function CheckoutGuestLoyaltyCard({
 
   const appliedRedeemPaise = Math.min(
     maxRedeemBillPaise,
-    wallet?.availableValuePaise ?? maxRedeemBillPaise,
+    resolvedWallet?.availableValuePaise ?? maxRedeemBillPaise,
     Math.round((Number.parseFloat(redeemRupees || "0") || 0) * 100),
   );
 
@@ -276,7 +377,59 @@ export function CheckoutGuestLoyaltyCard({
         ) : null}
       </div>
 
-      {!isNoDetailsMode && !skippedDetails ? (
+      {!isNoDetailsMode && !skippedDetails ? (() => {
+        const displayGuestName = (customerName || serverGuestName || "").trim();
+        const trimmedPhone = customerPhone.trim();
+        const hasServerGuest = Boolean(serverGuestName?.trim() && serverMaskedPhone?.trim());
+        const showConnectedCard =
+          !isEditingDetails &&
+          displayGuestName.length >= 2 &&
+          (trimmedPhone.length >= 7 || hasServerGuest) &&
+          (phoneConfirmed ||
+            guestConfirmed ||
+            Boolean(resolvedWallet) ||
+            hasServerGuest);
+        const maskedDisplay = trimmedPhone
+          ? maskPhoneClient(trimmedPhone)
+          : (serverMaskedPhone ?? "");
+        const balanceBadge = resolvedWallet
+          ? `${resolvedWallet.availablePoints} pts (${formatINR(resolvedWallet.availableValuePaise)})`
+          : "New Rewards Guest · Earns pts on Pay";
+
+        if (showConnectedCard) {
+          return (
+            <div
+              data-testid="connected-guest-loyalty-summary"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#CBE3D1] bg-[#EEF6EC]/75 px-3 py-2"
+            >
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="truncate font-bold text-[#2B1F17]">{displayGuestName}</span>
+                  <span className="font-mono text-[11px] font-semibold text-[#2E7D32]">
+                    {maskedDisplay}
+                  </span>
+                  <span className="rounded-full bg-[#2E7D32] px-1.5 py-0.5 text-[9.5px] font-bold text-white">
+                    Saved ✓
+                  </span>
+                </div>
+                <p className="m-0 text-[11px] font-semibold text-[#2E7D32]">{balanceBadge}</p>
+              </div>
+              <button
+                type="button"
+                data-testid="edit-phone-typo-btn"
+                onClick={() => {
+                  setIsEditingDetails(true);
+                  setPhoneConfirmed(false);
+                }}
+                className="shrink-0 rounded-full border border-[#CBE3D1] bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#5C3D26] cursor-pointer"
+              >
+                Edit
+              </button>
+            </div>
+          );
+        }
+
+        return (
         <div className="flex flex-col gap-2">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
@@ -297,7 +450,10 @@ export function CheckoutGuestLoyaltyCard({
                 <button
                   type="button"
                   data-testid="edit-phone-typo-btn"
-                  onClick={() => setPhoneConfirmed(false)}
+                  onClick={() => {
+                    setIsEditingDetails(true);
+                    setPhoneConfirmed(false);
+                  }}
                   className="text-[11px] font-bold text-[#5C3D26] underline cursor-pointer"
                 >
                   Edit
@@ -334,7 +490,8 @@ export function CheckoutGuestLoyaltyCard({
               : "Add WhatsApp mobile to get your digital GST bill & earn points — or skip to pay directly."}
           </p>
         </div>
-      ) : null}
+        );
+      })() : null}
 
       {isNoDetailsMode || skippedDetails ? (
         <div className="flex flex-col gap-2 rounded-[12px] border border-[#E4D8C3] bg-[#FAF3E6]/70 p-2.5">
@@ -381,11 +538,11 @@ export function CheckoutGuestLoyaltyCard({
       ) : null}
 
       {/* Post-tax Point Redemption (with OTP on Phone Wallets) */}
-      {pointsRedeemEnabled && wallet && wallet.availablePoints > 0 && maxRedeemBillPaise > 0 ? (
+      {pointsRedeemEnabled && resolvedWallet && resolvedWallet.availablePoints > 0 && maxRedeemBillPaise > 0 ? (
         <div className="flex flex-col gap-2 rounded-[12px] border border-[#CBE3D1] bg-[#EEF6EC]/70 p-2.5">
           <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#2E7D32]">
             <span>
-              Available: {wallet.availablePoints} pts ({formatINR(wallet.availableValuePaise)})
+              Available: {resolvedWallet.availablePoints} pts ({formatINR(resolvedWallet.availableValuePaise)})
             </span>
             {appliedRedeemPaise > 0 ? <span>Applied: −{formatINR(appliedRedeemPaise)}</span> : null}
           </div>
@@ -399,12 +556,12 @@ export function CheckoutGuestLoyaltyCard({
                 setRedeemRupees(e.target.value);
                 const paise = Math.min(
                   maxRedeemBillPaise,
-                  wallet.availableValuePaise,
+                  resolvedWallet.availableValuePaise,
                   Math.round((Number.parseFloat(e.target.value || "0") || 0) * 100),
                 );
-                if (wallet.walletType === "ANONYMOUS" || otpVerified) {
+                if (resolvedWallet.walletType === "ANONYMOUS" || otpVerified) {
                   onRedeemSelectionChange?.({
-                    walletId: wallet.walletId,
+                    walletId: resolvedWallet.walletId,
                     otpChallengeId: otpChallengeId ?? undefined,
                     discountPaise: paise,
                     anonymousToken: anonymousToken ?? undefined,
@@ -414,7 +571,7 @@ export function CheckoutGuestLoyaltyCard({
               placeholder="₹ to redeem (post-tax)"
               className="h-8 min-w-0 flex-1 rounded-lg border border-[#CBE3D1] bg-white px-2 font-mono text-xs font-bold"
             />
-            {wallet.walletType === "PHONE" && !otpVerified ? (
+            {resolvedWallet.walletType === "PHONE" && !otpVerified ? (
               <div className="flex gap-1">
                 <button
                   type="button"
@@ -485,6 +642,9 @@ export interface PostPaymentRewardsAndWhatsAppCardProps {
   detailsMode?: string | null;
   loyaltyClaimCode?: string | null;
   loyaltyClaimValuePaise?: number | null;
+  loyaltyEarnedPoints?: number | null;
+  loyaltyWalletBalance?: number | null;
+  customerName?: string | null;
   whatsappStatus?: string | null;
   whatsappMaskedPhone?: string | null;
   onRefreshOrder?: () => void;
@@ -500,6 +660,9 @@ export function PostPaymentRewardsAndWhatsAppCard({
   detailsMode = "OPTIONAL_DETAILS",
   loyaltyClaimCode,
   loyaltyClaimValuePaise,
+  loyaltyEarnedPoints,
+  loyaltyWalletBalance,
+  customerName,
   whatsappStatus,
   whatsappMaskedPhone,
   onRefreshOrder,
@@ -519,6 +682,11 @@ export function PostPaymentRewardsAndWhatsAppCard({
   if (!isPaid) return null;
 
   const isNoDetailsMode = (detailsMode || "").toUpperCase() === "NO_DETAILS_ANONYMOUS";
+  const hasPhoneRewards = Boolean(
+    whatsappMaskedPhone ||
+      (loyaltyEarnedPoints != null && loyaltyEarnedPoints > 0) ||
+      (loyaltyWalletBalance != null && !isNoDetailsMode),
+  );
 
   const handleOneTapSavePasskey = async () => {
     if (busy) return;
@@ -609,6 +777,28 @@ export function PostPaymentRewardsAndWhatsAppCard({
             ) : null}
           </div>
 
+          {loyaltyEarnedPoints != null || loyaltyWalletBalance != null ? (
+            <div
+              data-testid="loyalty-earned-balance-card"
+              className="flex items-center justify-between gap-2 rounded-[12px] border border-[#CBE3D1] bg-[#EEF6EC] px-3 py-2 text-[#1E5631]"
+            >
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <span className="block text-[11px] font-bold">
+                  {customerName ? `${customerName} · ` : ""}
+                  {loyaltyEarnedPoints != null && loyaltyEarnedPoints > 0
+                    ? `+${loyaltyEarnedPoints} pts earned on this bill`
+                    : "Loyalty Wallet Connected"}
+                </span>
+                {loyaltyWalletBalance != null ? (
+                  <span className="block text-[10.5px] font-semibold text-[#2E7D32]">
+                    Available Wallet Balance: {loyaltyWalletBalance} pts (₹{loyaltyWalletBalance.toFixed(0)} value)
+                  </span>
+                ) : null}
+              </div>
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#2E7D32]" aria-hidden="true" />
+            </div>
+          ) : null}
+
           {loyaltyClaimCode ? (
             <div
               data-testid="receipt-claim-code-card"
@@ -633,7 +823,7 @@ export function PostPaymentRewardsAndWhatsAppCard({
             </div>
           ) : null}
 
-          {!passkeySaved || isNoDetailsMode ? (
+          {(!passkeySaved || isNoDetailsMode) && !hasPhoneRewards ? (
             <button
               type="button"
               data-testid="one-tap-save-rewards-btn"

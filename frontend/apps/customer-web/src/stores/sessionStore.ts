@@ -69,11 +69,33 @@ interface SessionState {
   anonymousLoyaltyToken: string | null;
   loyaltyPasskeyCredentialId: string | null;
   loyaltyWalletId: string | null;
+  loyaltyGuestConfirmed: boolean;
+  loyaltyConfirmedPhone: string | null;
+  loyaltyWalletSummary: {
+    walletId: string;
+    walletType: string;
+    customerName?: string | null;
+    maskedPhone?: string | null;
+    publicRewardKey?: string | null;
+    availablePoints: number;
+    availableValuePaise: number;
+  } | null;
   setGuestLocale: (locale: string) => void;
   setLoyaltyDeviceSession: (params: {
     walletId?: string | null;
     anonymousToken?: string | null;
     credentialId?: string | null;
+    guestConfirmed?: boolean;
+    confirmedPhone?: string | null;
+    walletSummary?: {
+      walletId: string;
+      walletType: string;
+      customerName?: string | null;
+      maskedPhone?: string | null;
+      publicRewardKey?: string | null;
+      availablePoints: number;
+      availableValuePaise: number;
+    } | null;
   }) => void;
   setCustomerName: (name: string) => void;
   setPaymentSelection: (
@@ -184,6 +206,9 @@ export const useSessionStore = create<SessionState>()(
       anonymousLoyaltyToken: null,
       loyaltyPasskeyCredentialId: null,
       loyaltyWalletId: null,
+      loyaltyGuestConfirmed: false,
+      loyaltyConfirmedPhone: null,
+      loyaltyWalletSummary: null,
 
       setGuestLocale: (locale) => {
         const clean = locale.trim().toLowerCase() || "en";
@@ -193,11 +218,21 @@ export const useSessionStore = create<SessionState>()(
         set({ guestLocale: clean });
       },
 
-      setLoyaltyDeviceSession: ({ walletId, anonymousToken, credentialId }) => {
+      setLoyaltyDeviceSession: ({
+        walletId,
+        anonymousToken,
+        credentialId,
+        guestConfirmed,
+        confirmedPhone,
+        walletSummary,
+      }) => {
         set(() => ({
           ...(walletId !== undefined ? { loyaltyWalletId: walletId } : {}),
           ...(anonymousToken !== undefined ? { anonymousLoyaltyToken: anonymousToken } : {}),
           ...(credentialId !== undefined ? { loyaltyPasskeyCredentialId: credentialId } : {}),
+          ...(guestConfirmed !== undefined ? { loyaltyGuestConfirmed: guestConfirmed } : {}),
+          ...(confirmedPhone !== undefined ? { loyaltyConfirmedPhone: confirmedPhone } : {}),
+          ...(walletSummary !== undefined ? { loyaltyWalletSummary: walletSummary } : {}),
         }));
       },
 
@@ -515,6 +550,9 @@ export const useSessionStore = create<SessionState>()(
           pendingBillBatches: {},
           settledBillBatches: {},
           orderFeedbacks: {},
+          loyaltyGuestConfirmed: false,
+          loyaltyConfirmedPhone: null,
+          loyaltyWalletSummary: null,
         }),
     }),
     {
@@ -539,6 +577,9 @@ export const useSessionStore = create<SessionState>()(
         anonymousLoyaltyToken: state.anonymousLoyaltyToken,
         loyaltyPasskeyCredentialId: state.loyaltyPasskeyCredentialId,
         loyaltyWalletId: state.loyaltyWalletId,
+        loyaltyGuestConfirmed: state.loyaltyGuestConfirmed,
+        loyaltyConfirmedPhone: state.loyaltyConfirmedPhone,
+        loyaltyWalletSummary: state.loyaltyWalletSummary,
       }),
     },
   ),

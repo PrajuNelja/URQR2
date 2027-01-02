@@ -44,6 +44,8 @@ export function CartPage() {
   const tableLabel = useSessionStore((state) => state.tableLabel);
   const qrToken = useSessionStore((state) => state.qrToken);
   const sessionCustomerName = useSessionStore((state) => state.customerName);
+  const setSessionCustomerName = useSessionStore((state) => state.setCustomerName);
+  const setLoyaltyDeviceSession = useSessionStore((state) => state.setLoyaltyDeviceSession);
   const setActiveOrder = useSessionStore((state) => state.setActiveOrder);
 
   const items = useCartStore((state) => state.items);
@@ -261,6 +263,15 @@ export function CartPage() {
       }
     }
     setGuestValidationError(null);
+    if (customerName.trim().length >= 2) {
+      setSessionCustomerName(customerName.trim());
+    }
+    if (customerPhone.trim().length >= 7) {
+      setLoyaltyDeviceSession({
+        guestConfirmed: true,
+        confirmedPhone: customerPhone.trim(),
+      });
+    }
     isSubmittingRef.current = true;
     placeOrderMutation.mutate();
   };
@@ -455,9 +466,15 @@ export function CartPage() {
                   onCustomerDetailsChange={(next) => {
                     setGuestValidationError(null);
                     setCustomerDetails(next);
+                    if (next.customerName !== undefined) {
+                      setSessionCustomerName(next.customerName);
+                    }
                   }}
                   onRedeemSelectionChange={(sel) => {
-                    if (sel.walletId) setSelectedLoyaltyWalletId(sel.walletId);
+                    if (sel.walletId) {
+                      setSelectedLoyaltyWalletId(sel.walletId);
+                      setLoyaltyDeviceSession({ walletId: sel.walletId });
+                    }
                   }}
                   externalError={guestValidationError}
                 />
