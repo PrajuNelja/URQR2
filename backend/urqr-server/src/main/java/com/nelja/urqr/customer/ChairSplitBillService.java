@@ -898,7 +898,25 @@ public class ChairSplitBillService {
 
     private List<ActiveOrderRow> loadHistoricalOrdersForSplitSession(
             String hotelId, String chairId, String orderId, String splitSessionId, Instant vacatedAt) {
-        return jdbc.query("""
+        boolean hasSession = splitSessionId != null && !splitSessionId.isBlank();
+        String sessionClause = hasSession ? """
+                     OR EXISTS (
+                         SELECT 1
+                           FROM customer_payment_group_order go
+                           JOIN customer_payment_group g
+                             ON g.hotel_id = go.hotel_id AND g.id = go.payment_group_id
+                          WHERE go.hotel_id = o.hotel_id
+                            AND go.order_id = o.id
+                            AND g.split_session_id = ?
+                     )
+                """ : "";
+        List<Object> params = new java.util.ArrayList<>(5);
+        params.add(hotelId);
+        params.add(chairId);
+        params.add(orderId);
+        params.add(Timestamp.from(vacatedAt));
+        if (hasSession) params.add(splitSessionId);
+        String sql = """
                 SELECT o.id, o.order_number, o.status, o.kitchen_status, o.payment_status,
                        o.grand_total, o.write_off_amount,
                        COALESCE((
@@ -911,18 +929,11 @@ public class ChairSplitBillService {
                    AND (
                      o.id = ?
                      OR o.vacated_at = ?
-                     OR (? IS NOT NULL AND EXISTS (
-                         SELECT 1
-                           FROM customer_payment_group_order go
-                           JOIN customer_payment_group g
-                             ON g.hotel_id = go.hotel_id AND g.id = go.payment_group_id
-                          WHERE go.hotel_id = o.hotel_id
-                            AND go.order_id = o.id
-                            AND g.split_session_id = ?
-                     ))
+                """ + sessionClause + """
                    )
                  ORDER BY o.created_at ASC, o.id ASC
-                """, (rs, row) -> new ActiveOrderRow(
+                """;
+        return jdbc.query(sql, (rs, row) -> new ActiveOrderRow(
                 rs.getString("id"),
                 rs.getString("order_number"),
                 rs.getString("status"),
@@ -931,7 +942,7 @@ public class ChairSplitBillService {
                 rs.getBigDecimal("grand_total"),
                 toPaise(rs.getBigDecimal("paid_amount")),
                 toPaise(rs.getBigDecimal("write_off_amount"))),
-                hotelId, chairId, orderId, Timestamp.from(vacatedAt), splitSessionId, splitSessionId);
+                params.toArray());
     }
 
     private SplitBillStateResponse buildSplitStateResponse(ChairAccessContext ctx) {

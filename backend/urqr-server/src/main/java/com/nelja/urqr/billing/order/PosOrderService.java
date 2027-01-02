@@ -2244,19 +2244,32 @@ public class PosOrderService {
                    SET status = 'CANCELLED'
                  WHERE hotel_id = ? AND order_id = ? AND status = 'PAID'
                 """, hotelId, orderId);
-        jdbc.update("""
-                UPDATE customer_payment_group g
-                   SET status = 'CANCELLED', updated_at = clock_timestamp()
-                 WHERE g.hotel_id = ?
-                   AND g.status IN ('PENDING', 'PAYMENT_FAILED', 'AWAITING_CASH')
-                   AND (
-                       EXISTS (
+        if (chairId != null && !chairId.isBlank()) {
+            jdbc.update("""
+                    UPDATE customer_payment_group g
+                       SET status = 'CANCELLED', updated_at = clock_timestamp()
+                     WHERE g.hotel_id = ?
+                       AND g.status IN ('PENDING', 'PAYMENT_FAILED', 'AWAITING_CASH')
+                       AND (
+                           EXISTS (
+                               SELECT 1 FROM customer_payment_group_order go
+                                WHERE go.hotel_id = g.hotel_id AND go.payment_group_id = g.id AND go.order_id = ?
+                           )
+                           OR (g.chair_id = ? AND g.split_session_id IS NOT NULL)
+                       )
+                    """, hotelId, orderId, chairId);
+        } else {
+            jdbc.update("""
+                    UPDATE customer_payment_group g
+                       SET status = 'CANCELLED', updated_at = clock_timestamp()
+                     WHERE g.hotel_id = ?
+                       AND g.status IN ('PENDING', 'PAYMENT_FAILED', 'AWAITING_CASH')
+                       AND EXISTS (
                            SELECT 1 FROM customer_payment_group_order go
                             WHERE go.hotel_id = g.hotel_id AND go.payment_group_id = g.id AND go.order_id = ?
                        )
-                       OR (? IS NOT NULL AND g.chair_id = ? AND g.split_session_id IS NOT NULL)
-                   )
-                """, hotelId, orderId, chairId, chairId);
+                    """, hotelId, orderId);
+        }
         jdbc.update("""
                 UPDATE pos_order
                    SET active_customer_payment_id = NULL,
