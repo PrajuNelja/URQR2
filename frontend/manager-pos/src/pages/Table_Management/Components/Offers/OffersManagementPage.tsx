@@ -887,8 +887,8 @@ function OffersWorkspace({
       key: "primary",
       header: firstHeaderLabel,
       width: firstColWidth,
-      headerClassName: "!pl-[24px] !pr-[12px] !py-[12px]",
-      cellClassName: "!pl-[24px] !pr-[12px] !py-[14px]",
+      headerClassName: "!pl-[16px] !pr-[8px] !py-[12px]",
+      cellClassName: "!pl-[16px] !pr-[8px] !py-[12px]",
       render: (row) => (
         <div className="flex items-center gap-[12px] min-w-0">
           <OfferThumbnail row={row} />
@@ -915,8 +915,8 @@ function OffersWorkspace({
       header: "Status",
       align: "center",
       width: "12%",
-      headerClassName: "!px-[12px] !py-[12px]",
-      cellClassName: "!px-[12px] !py-[14px] whitespace-nowrap",
+      headerClassName: "!px-[8px] !py-[12px]",
+      cellClassName: "!px-[8px] !py-[12px] whitespace-nowrap",
       render: (row) => <StatusPill active={row.active} />,
     };
 
@@ -925,11 +925,11 @@ function OffersWorkspace({
       header: "Actions",
       align: "right",
       width: "17%",
-      headerClassName: "!pl-[12px] !pr-[24px] !py-[12px]",
-      cellClassName: "!pl-[12px] !pr-[24px] !py-[14px] whitespace-nowrap",
+      headerClassName: "!pl-[6px] !pr-[12px] !py-[12px]",
+      cellClassName: "!pl-[6px] !pr-[12px] !py-[12px] whitespace-nowrap",
       render: (row) => (
         <div
-          className="inline-flex items-center justify-end gap-[6px]"
+          className="inline-flex items-center justify-end gap-[4px]"
           onClick={(e) => e.stopPropagation()}
         >
           <IconButton
@@ -937,24 +937,24 @@ function OffersWorkspace({
             size="sm"
             onClick={() => openEditOffer(row.kind, row.index)}
             label={`Edit ${row.title}`}
-            icon={<Pencil size={16} strokeWidth={1.85} className="shrink-0" aria-hidden="true" />}
-            className="!w-[32px] !h-[32px] !p-0 !rounded-[6px] !border !border-[#E4D8C3] dark:!border-[#43352A] !bg-[#FFFDF8] dark:!bg-[#201813] !text-[#3B2A1E] dark:!text-[#E5D7C6] hover:!bg-[#FAF3E6] hover:!border-[#8B5E3C] shrink-0 cursor-pointer"
+            icon={<Pencil size={15} strokeWidth={1.85} className="shrink-0" aria-hidden="true" />}
+            className="!w-[30px] !h-[30px] !p-0 !rounded-[6px] !border !border-[#E4D8C3] dark:!border-[#43352A] !bg-[#FFFDF8] dark:!bg-[#201813] !text-[#3B2A1E] dark:!text-[#E5D7C6] hover:!bg-[#FAF3E6] hover:!border-[#8B5E3C] shrink-0 cursor-pointer"
           />
           <IconButton
             variant="ghost"
             size="sm"
             onClick={() => duplicateOffer(row.kind, row.index)}
             label={`Duplicate ${row.title}`}
-            icon={<Copy size={16} strokeWidth={1.85} className="shrink-0" aria-hidden="true" />}
-            className="!w-[32px] !h-[32px] !p-0 !rounded-[6px] !border !border-[#E4D8C3] dark:!border-[#43352A] !bg-[#FFFDF8] dark:!bg-[#201813] !text-[#3B2A1E] dark:!text-[#E5D7C6] hover:!bg-[#FAF3E6] hover:!border-[#8B5E3C] shrink-0 cursor-pointer"
+            icon={<Copy size={15} strokeWidth={1.85} className="shrink-0" aria-hidden="true" />}
+            className="!w-[30px] !h-[30px] !p-0 !rounded-[6px] !border !border-[#E4D8C3] dark:!border-[#43352A] !bg-[#FFFDF8] dark:!bg-[#201813] !text-[#3B2A1E] dark:!text-[#E5D7C6] hover:!bg-[#FAF3E6] hover:!border-[#8B5E3C] shrink-0 cursor-pointer"
           />
           <IconButton
             variant="ghost"
             size="sm"
             onClick={() => removeOffer(row.kind, row.index)}
             label={`Delete ${row.title}`}
-            icon={<Trash2 size={16} strokeWidth={1.85} className="shrink-0" aria-hidden="true" />}
-            className="!w-[32px] !h-[32px] !p-0 !rounded-[6px] !border !border-[#FECACA] !bg-[#FFFDF8] !text-[#7A6A5A] hover:!text-[#B91C1C] hover:!bg-[#FEE2E2] shrink-0 cursor-pointer"
+            icon={<Trash2 size={15} strokeWidth={1.85} className="shrink-0" aria-hidden="true" />}
+            className="!w-[30px] !h-[30px] !p-0 !rounded-[6px] !border !border-[#FECACA] !bg-[#FFFDF8] !text-[#7A6A5A] hover:!text-[#B91C1C] hover:!bg-[#FEE2E2] shrink-0 cursor-pointer"
           />
         </div>
       ),
@@ -1442,7 +1442,7 @@ function OffersWorkspace({
               data={pagedRows}
               columns={tableColumns}
               rowKey={(row) => `${row.kind}-${row.index}`}
-              minWidth="860px"
+              minWidth="0"
               onRowClick={(row) => openEditOffer(row.kind, row.index)}
               rowClassName={(row) =>
                 resolvedSelection?.kind === row.kind && resolvedSelection?.index === row.index
