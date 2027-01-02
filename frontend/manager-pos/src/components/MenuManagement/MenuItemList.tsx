@@ -265,8 +265,8 @@ export function MenuItemList({
       key: "name",
       header: "Item",
       width: showMetaBadges ? "32%" : "36%",
-      headerClassName: "!pl-[24px] !pr-[16px] !py-[12px]",
-      cellClassName: "!pl-[24px] !pr-[16px] !py-[14px]",
+      headerClassName: "!pl-[16px] !pr-[10px] !py-[12px]",
+      cellClassName: "!pl-[16px] !pr-[10px] !py-[14px]",
       render: (item) => {
         const effectiveAvailable = resolveEffectiveAvailable(item);
         return (
@@ -318,12 +318,12 @@ export function MenuItemList({
       header: "Category",
       align: "center",
       width: "19%",
-      headerClassName: "!px-[12px] !py-[12px]",
-      cellClassName: "!px-[12px] !py-[14px]",
+      headerClassName: "!px-[8px] !py-[12px]",
+      cellClassName: "!px-[8px] !py-[14px]",
       render: (item) => (
         <span
           title={item.category}
-          className="mx-auto inline-flex h-[28px] w-[116px] items-center justify-center rounded-full bg-[#FAF3E6] border border-[#E4D8C3] px-3 text-xs font-semibold text-[#7A6A5A] whitespace-nowrap"
+          className="mx-auto inline-flex h-[28px] w-[116px] max-w-full items-center justify-center rounded-full bg-[#FAF3E6] border border-[#E4D8C3] px-2.5 text-xs font-semibold text-[#7A6A5A] whitespace-nowrap"
         >
           <span className="truncate">{item.category}</span>
         </span>
@@ -420,22 +420,22 @@ export function MenuItemList({
               variant="ghost"
               size="sm"
               label={`Edit ${item.name}`}
-              icon={<Pencil size={16} strokeWidth={1.85} aria-hidden="true" />}
+              icon={<Pencil size={15} strokeWidth={1.85} aria-hidden="true" />}
               disabled={rowDisabled}
               {...(mutationTitle ? { title: mutationTitle } : {})}
               onClick={() => onEdit(item)}
-              className="!w-[32px] !h-[32px] !p-0 !rounded-[6px] !border !border-[#E4D8C3] !bg-[#FFFDF8] !text-[#3B2A1E] hover:!bg-[#FAF3E6] shrink-0 cursor-pointer"
+              className="!w-[30px] !h-[30px] !p-0 !rounded-[6px] !border !border-[#E4D8C3] !bg-[#FFFDF8] !text-[#3B2A1E] hover:!bg-[#FAF3E6] shrink-0 cursor-pointer"
             />
             <IconButton
               variant="ghost"
               size="sm"
               label={`Delete ${item.name}`}
-              icon={<Trash2 size={16} strokeWidth={1.85} aria-hidden="true" />}
+              icon={<Trash2 size={15} strokeWidth={1.85} aria-hidden="true" />}
               isLoading={isDeleting}
               disabled={rowDisabled}
               {...(mutationTitle ? { title: mutationTitle } : {})}
               onClick={() => onDelete(item.id)}
-              className="!w-[32px] !h-[32px] !p-0 !rounded-[6px] !border !border-[#E4D8C3] !bg-[#FFFDF8] !text-[#7A6A5A] hover:!text-[#B91C1C] hover:!bg-[#FEE2E2] shrink-0 cursor-pointer"
+              className="!w-[30px] !h-[30px] !p-0 !rounded-[6px] !border !border-[#E4D8C3] !bg-[#FFFDF8] !text-[#7A6A5A] hover:!text-[#B91C1C] hover:!bg-[#FEE2E2] shrink-0 cursor-pointer"
             />
           </div>
         );
@@ -468,7 +468,7 @@ export function MenuItemList({
       rowKey={(row) => row.id}
       isLoading={false}
       loadingRows={6}
-      minWidth="640px"
+      minWidth="0"
       emptyMessage={
         hasSearchQuery
           ? "No items match your search"

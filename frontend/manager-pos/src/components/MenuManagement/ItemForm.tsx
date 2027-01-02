@@ -657,14 +657,32 @@ export function ItemForm({
             ))}
           </select>
         </div>
-        <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-text sm:pt-5 cursor-pointer select-none">
+        <label className="inline-flex min-h-[38px] items-center gap-2.5 rounded-xl border border-[#E4D8C3] bg-[#FFFDF8] px-3 py-1.5 text-xs font-semibold text-text sm:mt-5 cursor-pointer select-none dark:border-[#382B20] dark:bg-[#1F1813]">
           <input
             type="checkbox"
             checked={spiceRequired}
             disabled={isPending}
             onChange={(e) => setSpiceRequired(e.target.checked)}
-            className="h-4 w-4 shrink-0 rounded accent-[#5C3D26] cursor-pointer"
+            className="sr-only peer"
           />
+          <span
+            aria-hidden="true"
+            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#8B5E3C] ${
+              spiceRequired
+                ? "border-[#5C3D26] bg-[#5C3D26] text-white"
+                : "border-[#B9A489] bg-white text-transparent dark:border-[#6F5742] dark:bg-[#2A2018]"
+            }`}
+          >
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none">
+              <path
+                d="M3.5 8.5 6.5 11.5 12.5 4.5"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
           <span>Require guest to choose spice level</span>
         </label>
       </div>
