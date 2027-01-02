@@ -3,12 +3,13 @@ import {
   LogOut, Menu, RefreshCw, UserRound, Volume2, VolumeX, WifiOff,
 } from "lucide-react";
 import type { KitchenSession } from "../Types/auth";
-import { getKitchenStationLabel, type KitchenStation } from "../Config/kitchenConfig";
+import { getKitchenStationLabel, KITCHEN_STATIONS, type KitchenStation } from "../Config/kitchenConfig";
 
 interface Props {
   session: KitchenSession;
   activeScreen: "kitchen" | "menu";
   station: KitchenStation;
+  onStationChange: (station: KitchenStation) => void;
   isOnline?: boolean;
   isConnected: boolean;
   soundEnabled: boolean;
@@ -66,6 +67,23 @@ export function KitchenHeader(props: Props) {
       </div>
       {props.activeScreen === "kitchen" && (
         <nav className="header-nav" aria-label="Kitchen navigation">
+          <div className="station-filter" data-testid="kitchen-station-filter">
+            <span className="station-select-wrap">
+              <select
+                data-testid="kitchen-station-select"
+                aria-label="Kitchen station"
+                value={props.station}
+                onChange={(event) => props.onStationChange(event.currentTarget.value as KitchenStation)}
+                className="station-select-native"
+              >
+                {KITCHEN_STATIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </div>
           <button
             className="nav-tab nav-action-btn"
             onClick={() => props.onScreenChange("menu")}
@@ -73,7 +91,7 @@ export function KitchenHeader(props: Props) {
             aria-label="Menu"
             title="Open Menu Status"
           >
-            <Menu size={18} aria-hidden="true" />
+            <Menu size={16} aria-hidden="true" />
             <span>Menu</span>
           </button>
         </nav>

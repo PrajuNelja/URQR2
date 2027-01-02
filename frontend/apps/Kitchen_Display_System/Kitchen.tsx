@@ -69,6 +69,7 @@ export default function Kitchen() {
             session={session}
             activeScreen={activeScreen}
             station={station}
+            onStationChange={setStation}
             isOnline={isOnline}
             isConnected={board.isRealtimeConnected}
             soundEnabled={soundEnabled}
@@ -94,16 +95,12 @@ export default function Kitchen() {
               now={board.now}
               serverNow={board.serverNow}
               role={session.role}
-              station={station}
-              onStationChange={setStation}
               updatingKeys={board.updatingKeys}
               onRefresh={board.refresh}
               onAdvanceItem={board.advanceItem}
               onAdvanceTicket={board.advanceTicket}
               onVanishItem={board.vanishCancelledItem}
               onVanishAll={board.vanishAllCancelledItems}
-              searchQuery={board.searchQuery}
-              onSearchQueryChange={board.setSearchQuery}
               cancelledAlert={board.cancelledAlert}
               onDismissCancelledAlert={board.dismissCancelledAlert}
             />
