@@ -252,7 +252,7 @@ public class LoyaltyAndWhatsAppService {
         if (rawPhone != null && !rawPhone.isBlank()) {
             String phone = normalizePhoneE164(rawPhone);
             if (phone == null) return null;
-            WalletRow row = findPhoneWalletForUpdate(hotelId, policy.sharedGroupId(), phone);
+            WalletRow row = findPhoneWallet(hotelId, policy.sharedGroupId(), phone, false);
             return row == null ? null : toWalletView(row, policy);
         }
         if (rewardKeyOrAnonToken != null && !rewardKeyOrAnonToken.isBlank()) {
@@ -570,18 +570,39 @@ public class LoyaltyAndWhatsAppService {
         return new RedemptionLockResult(wallet.id(), pointsNeeded, actualDiscountPaise, txId);
     }
 
-    @Transactional
-    public void confirmLockedRedemptionOnPaid(String hotelId, String walletId, String orderId, String paymentGroupId) {
-        if (walletId == null || walletId.isBlank()) return;
-        List<ExistingLockRow> locks = jdbc.query("""
+    private List<ExistingLockRow> findActiveLockRowsForUpdate(
+            String hotelId, String walletId, String orderId, String paymentGroupId) {
+        boolean hasGroup = paymentGroupId != null && !paymentGroupId.isBlank();
+        boolean hasOrder = orderId != null && !orderId.isBlank();
+        if (!hasGroup && !hasOrder) return List.of();
+        List<Object> params = new java.util.ArrayList<>(4);
+        params.add(hotelId);
+        params.add(walletId);
+        String scopeClause;
+        if (hasGroup && hasOrder) {
+            scopeClause = "(payment_group_id = ? OR order_id = ?)";
+            params.add(paymentGroupId);
+            params.add(orderId);
+        } else if (hasGroup) {
+            scopeClause = "payment_group_id = ?";
+            params.add(paymentGroupId);
+        } else {
+            scopeClause = "order_id = ?";
+            params.add(orderId);
+        }
+        String sql = """
                 SELECT id, points_delta, amount_paise, status
                   FROM loyalty_transaction
                  WHERE hotel_id = ? AND wallet_id = ? AND tx_type = 'LOCK' AND status = 'ACTIVE'
-                   AND ((? IS NOT NULL AND payment_group_id = ?) OR (? IS NOT NULL AND order_id = ?))
-                 FOR UPDATE
-                """, (rs, r) -> new ExistingLockRow(rs.getString("id"), rs.getLong("points_delta"),
-                rs.getLong("amount_paise"), rs.getString("status")),
-                hotelId, walletId, paymentGroupId, paymentGroupId, orderId, orderId);
+                """ + "   AND " + scopeClause + "\n FOR UPDATE\n";
+        return jdbc.query(sql, (rs, r) -> new ExistingLockRow(rs.getString("id"), rs.getLong("points_delta"),
+                rs.getLong("amount_paise"), rs.getString("status")), params.toArray());
+    }
+
+    @Transactional
+    public void confirmLockedRedemptionOnPaid(String hotelId, String walletId, String orderId, String paymentGroupId) {
+        if (walletId == null || walletId.isBlank()) return;
+        List<ExistingLockRow> locks = findActiveLockRowsForUpdate(hotelId, walletId, orderId, paymentGroupId);
         for (ExistingLockRow lock : locks) {
             long pts = Math.abs(lock.pointsDelta());
             jdbc.update("""
@@ -601,15 +622,7 @@ public class LoyaltyAndWhatsAppService {
     @Transactional
     public void releaseLockedRedemption(String hotelId, String walletId, String orderId, String paymentGroupId) {
         if (walletId == null || walletId.isBlank()) return;
-        List<ExistingLockRow> locks = jdbc.query("""
-                SELECT id, points_delta, amount_paise, status
-                  FROM loyalty_transaction
-                 WHERE hotel_id = ? AND wallet_id = ? AND tx_type = 'LOCK' AND status = 'ACTIVE'
-                   AND ((? IS NOT NULL AND payment_group_id = ?) OR (? IS NOT NULL AND order_id = ?))
-                 FOR UPDATE
-                """, (rs, r) -> new ExistingLockRow(rs.getString("id"), rs.getLong("points_delta"),
-                rs.getLong("amount_paise"), rs.getString("status")),
-                hotelId, walletId, paymentGroupId, paymentGroupId, orderId, orderId);
+        List<ExistingLockRow> locks = findActiveLockRowsForUpdate(hotelId, walletId, orderId, paymentGroupId);
         for (ExistingLockRow lock : locks) {
             long pts = Math.abs(lock.pointsDelta());
             jdbc.update("""
@@ -1212,18 +1225,35 @@ public class LoyaltyAndWhatsAppService {
     }
 
     private WalletRow findPhoneWalletForUpdate(String hotelId, String sharedGroupId, String phone) {
-        String sql = """
-                SELECT id, hotel_id, shared_group_id, wallet_type, phone_e164, customer_name,
-                       public_reward_key, points_balance, locked_points, expires_at
-                  FROM loyalty_wallet
-                 WHERE ((hotel_id = ?) OR (? IS NOT NULL AND shared_group_id = ?))
-                   AND phone_e164 = ?
-                 ORDER BY CASE WHEN hotel_id = ? THEN 0 ELSE 1 END
-                 LIMIT 1
-                 FOR UPDATE
-                """;
-        List<WalletRow> rows = jdbc.query(sql, (rs, r) -> mapWallet(rs),
-                hotelId, sharedGroupId, sharedGroupId, phone, hotelId);
+        return findPhoneWallet(hotelId, sharedGroupId, phone, true);
+    }
+
+    private WalletRow findPhoneWallet(String hotelId, String sharedGroupId, String phone, boolean forUpdate) {
+        String lockClause = forUpdate ? " FOR UPDATE" : "";
+        List<WalletRow> rows;
+        if (sharedGroupId != null && !sharedGroupId.isBlank()) {
+            String sql = """
+                    SELECT id, hotel_id, shared_group_id, wallet_type, phone_e164, customer_name,
+                           public_reward_key, points_balance, locked_points, expires_at
+                      FROM loyalty_wallet
+                     WHERE (hotel_id = ? OR shared_group_id = ?)
+                       AND phone_e164 = ?
+                     ORDER BY CASE WHEN hotel_id = ? THEN 0 ELSE 1 END
+                     LIMIT 1
+                    """ + lockClause;
+            rows = jdbc.query(sql, (rs, r) -> mapWallet(rs),
+                    hotelId, sharedGroupId, phone, hotelId);
+        } else {
+            String sql = """
+                    SELECT id, hotel_id, shared_group_id, wallet_type, phone_e164, customer_name,
+                           public_reward_key, points_balance, locked_points, expires_at
+                      FROM loyalty_wallet
+                     WHERE hotel_id = ?
+                       AND phone_e164 = ?
+                     LIMIT 1
+                    """ + lockClause;
+            rows = jdbc.query(sql, (rs, r) -> mapWallet(rs), hotelId, phone);
+        }
         return rows.isEmpty() ? null : rows.getFirst();
     }
 

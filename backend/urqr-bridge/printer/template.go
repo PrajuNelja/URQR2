@@ -367,7 +367,14 @@ func GenerateReceipt80mm(data ReceiptData) []byte {
 
 	b.LineFeed(1)
 
-	// 8. Barcode Rendering (Code128 of OrderID/BillNo)
+	// 8. 2D Itemized Bill QR Code (full GST, items, subtotal, taxes, status, payment, ref)
+	if qrPayload := BuildReceiptQRPayload(data); qrPayload != "" {
+		b.Justify(JustifyCenter)
+		_, _ = b.QRCodeWithOptions(qrPayload, 5, QRECM)
+		b.LineFeed(1)
+	}
+
+	// 9. Barcode Rendering (Code128 of OrderID/BillNo)
 	barcodeVal := data.Order.BillNumber
 	if barcodeVal == "" {
 		barcodeVal = data.Order.OrderID
@@ -381,7 +388,7 @@ func GenerateReceipt80mm(data ReceiptData) []byte {
 		}
 	}
 
-	// 9. Polite Greeting & Platform Attribution
+	// 10. Polite Greeting & Platform Attribution
 	b.Justify(JustifyCenter).
 		Bold(true).
 		Println("*** THANK YOU FOR VISITING ***").
@@ -392,6 +399,61 @@ func GenerateReceipt80mm(data ReceiptData) []byte {
 	b.LineFeed(4).Cut()
 
 	return b.Bytes()
+}
+
+// BuildReceiptQRPayload creates the standard full itemized ASCII QR string for thermal bills.
+func BuildReceiptQRPayload(data ReceiptData) string {
+	var b strings.Builder
+	name := strings.TrimSpace(data.Store.Name)
+	if name == "" {
+		name = "URQR Restaurant"
+	}
+	b.WriteString("Hotel: " + name + "\n")
+	if g := strings.TrimSpace(data.Store.GSTIN); g != "" {
+		b.WriteString("GSTIN: " + g + "\n")
+	}
+	b.WriteString("--------------------------------\n")
+	billNo := strings.TrimSpace(data.Order.BillNumber)
+	if billNo == "" {
+		billNo = strings.TrimSpace(data.Order.OrderID)
+	}
+	b.WriteString("Bill: " + billNo + "\n")
+	b.WriteString("Order: " + strings.TrimSpace(data.Order.OrderID) + "\n")
+	if t := strings.TrimSpace(data.Order.Timestamp); t != "" {
+		b.WriteString("Date: " + t + "\n")
+	}
+	b.WriteString("--------------------------------\n")
+	for i, it := range data.Items {
+		b.WriteString(fmt.Sprintf("%d. %s x%d (INR %.2f ea) = INR %.2f\n",
+			i+1, strings.TrimSpace(it.Name), it.Quantity, it.UnitPrice, it.TotalPrice))
+	}
+	b.WriteString("--------------------------------\n")
+	b.WriteString(fmt.Sprintf("Subtotal: INR %.2f\n", data.Totals.Subtotal))
+	if data.Totals.Discount > 0 {
+		b.WriteString(fmt.Sprintf("Discount: -INR %.2f\n", data.Totals.Discount))
+	}
+	if data.Taxes.CGST > 0 {
+		b.WriteString(fmt.Sprintf("CGST: INR %.2f\n", data.Taxes.CGST))
+	}
+	if data.Taxes.SGST > 0 {
+		b.WriteString(fmt.Sprintf("SGST: INR %.2f\n", data.Taxes.SGST))
+	}
+	if data.Taxes.VAT > 0 {
+		b.WriteString(fmt.Sprintf("VAT: INR %.2f\n", data.Taxes.VAT))
+	}
+	if data.Taxes.CGST == 0 && data.Taxes.SGST == 0 && data.Taxes.VAT == 0 && data.Totals.Tax > 0 {
+		b.WriteString(fmt.Sprintf("GST: INR %.2f\n", data.Totals.Tax))
+	}
+	b.WriteString(fmt.Sprintf("Total: INR %.2f\n", data.Totals.GrandTotal))
+	b.WriteString("--------------------------------\n")
+	b.WriteString("Status: PAID\n")
+	if pm := strings.TrimSpace(data.Order.PaymentMode); pm != "" {
+		b.WriteString("Payment: " + strings.ToUpper(pm) + "\n")
+	}
+	if tx := strings.TrimSpace(data.Order.TransactionID); tx != "" {
+		b.WriteString("Receipt Ref: " + tx + "\n")
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // GenerateReceipt auto-selects between 80mm and 58mm profiles based on RollWidth.
@@ -483,6 +545,11 @@ func generateReceipt58mm(data ReceiptData) []byte {
 	b.Println(SeparatorLine(roll))
 	if earnCode := strings.TrimSpace(data.Order.LoyaltyEarnCode); earnCode != "" {
 		b.Justify(JustifyCenter).Bold(true).Println("Earn Code: " + earnCode).Bold(false)
+	}
+	if qrPayload := BuildReceiptQRPayload(data); qrPayload != "" {
+		b.Justify(JustifyCenter)
+		_, _ = b.QRCodeWithOptions(qrPayload, 4, QRECM)
+		b.LineFeed(1)
 	}
 	b.Justify(JustifyCenter).
 		Println("Payment: " + data.Order.PaymentMode).

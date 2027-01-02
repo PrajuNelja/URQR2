@@ -119,7 +119,9 @@ public class SecurityConfig {
                                 "/api/v1/public/orders/*",
                                 "/api/v1/public/orders/*/split-bill",
                                 "/api/v1/public/orders/*/chair-orders",
-                                "/api/v1/public/orders/*/group-payment-intents/*")
+                                "/api/v1/public/orders/*/group-payment-intents/*",
+                                "/api/v1/public/loyalty/policy",
+                                "/api/v1/public/loyalty/whatsapp/status")
                         .permitAll()
                         .requestMatchers("/actuator/prometheus")
                         .hasRole("PLATFORM_ADMIN")
@@ -137,7 +139,18 @@ public class SecurityConfig {
                                 "/api/v1/public/orders/*/split-bill/shares/*/cancel",
                                 "/api/v1/public/orders/group-payment-intent",
                                 "/api/v1/public/orders/*/payment-intents/*/dev-outcome",
-                                "/api/v1/public/orders/*/feedback", "/api/v1/webhooks/payments")
+                                "/api/v1/public/orders/*/feedback",
+                                "/api/v1/public/loyalty/wallet/anonymous",
+                                "/api/v1/public/loyalty/wallet/lookup",
+                                "/api/v1/public/loyalty/wallet/merge-phone",
+                                "/api/v1/public/loyalty/passkey/register",
+                                "/api/v1/public/loyalty/passkey/restore",
+                                "/api/v1/public/loyalty/claim-code",
+                                "/api/v1/public/loyalty/otp/send",
+                                "/api/v1/public/loyalty/otp/verify",
+                                "/api/v1/public/loyalty/whatsapp/resend",
+                                "/api/v1/public/loyalty/attach-order",
+                                "/api/v1/webhooks/payments")
                         .permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/v3/api-docs/**",
                                 "/swagger-ui/**", "/swagger-ui.html", "/api/v1/auth/login", "/api/v1/auth/refresh",
