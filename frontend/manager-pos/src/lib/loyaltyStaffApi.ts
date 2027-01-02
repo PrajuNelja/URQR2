@@ -37,7 +37,7 @@ export interface WhatsAppDeliveryStatus {
 }
 
 export async function getStaffLoyaltyPolicy(): Promise<StaffLoyaltyPolicy> {
-  const { data } = await apiClient.get<StaffLoyaltyPolicy>("/api/v1/loyalty/policy");
+  const { data } = await apiClient.get<StaffLoyaltyPolicy>("/loyalty/policy");
   return data;
 }
 
@@ -46,7 +46,7 @@ export async function lookupStaffLoyalty(params: {
   rewardKey?: string;
 }): Promise<StaffWalletView | null> {
   const { data } = await apiClient.get<{ found: boolean; wallet: StaffWalletView | null }>(
-    "/api/v1/loyalty/lookup",
+    "/loyalty/lookup",
     { params },
   );
   return data.found ? data.wallet : null;
@@ -61,7 +61,7 @@ export async function claimStaffReceiptCode(params: {
     wallet: StaffWalletView;
     creditedPoints: number;
     creditedValuePaise: number;
-  }>("/api/v1/loyalty/claim-code", params);
+  }>("/loyalty/claim-code", params);
   return data;
 }
 
@@ -70,12 +70,13 @@ export async function getOrderWhatsAppStatus(
   paymentGroupId?: string,
 ): Promise<WhatsAppDeliveryStatus | null> {
   const { data } = await apiClient.get<{
-    available: boolean;
+    queued?: boolean;
+    available?: boolean;
     delivery: WhatsAppDeliveryStatus | null;
-  }>(`/api/v1/loyalty/orders/${encodeURIComponent(orderId)}/whatsapp`, {
+  }>(`/loyalty/orders/${encodeURIComponent(orderId)}/whatsapp`, {
     params: paymentGroupId ? { paymentGroupId } : undefined,
   });
-  return data.available ? data.delivery : null;
+  return Boolean(data.queued ?? data.available) && data.delivery ? data.delivery : null;
 }
 
 export async function resendOrderWhatsAppReceipt(
@@ -83,7 +84,7 @@ export async function resendOrderWhatsAppReceipt(
   payload: { paymentGroupId?: string; phone?: string },
 ): Promise<WhatsAppDeliveryStatus> {
   const { data } = await apiClient.post<WhatsAppDeliveryStatus>(
-    `/api/v1/loyalty/orders/${encodeURIComponent(orderId)}/whatsapp/resend`,
+    `/loyalty/orders/${encodeURIComponent(orderId)}/whatsapp/resend`,
     payload,
   );
   return data;
