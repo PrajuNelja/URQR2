@@ -1,5 +1,9 @@
 import { Ban, Clock, Layers, Plus, Sparkles, Zap } from "lucide-react";
 import { type PublicMenuItem } from "@urqr/types";
+import {
+  getCustomerUiCopy,
+  localizePromoLabel,
+} from "../../lib/customerUiCopy";
 import { formatHappyHourEndsAt, formatINR } from "../../lib/money";
 import { StitchDishThumb } from "./StitchDishThumb";
 import { StitchQuantityStepper } from "./StitchQuantityStepper";
@@ -10,6 +14,7 @@ export interface StitchMenuCardProps {
   previousOrderQuantity?: number;
   allergenLabels?: Record<string, string>;
   spiceLabels?: Record<string, string>;
+  locale?: string;
   onOpenDetail: (item: PublicMenuItem) => void;
   onDecrement: (menuItemId: string) => void;
 }
@@ -26,9 +31,11 @@ export function StitchMenuCard({
   previousOrderQuantity = 0,
   allergenLabels,
   spiceLabels,
+  locale = "en",
   onOpenDetail,
   onDecrement,
 }: StitchMenuCardProps) {
+  const copy = getCustomerUiCopy(locale);
   const allergens = item.allergens ?? [];
   const primaryAllergen = allergens[0]
     ? allergenLabels?.[allergens[0]] ?? allergens[0]
@@ -49,12 +56,12 @@ export function StitchMenuCard({
   const scheduleBlocked =
     promo?.scheduleStatus === "ENDED" || promo?.scheduleStatus === "UPCOMING";
   const disabledLabel = !item.available
-    ? "Sold Out"
+    ? copy.soldOut
     : scheduleBlocked
       ? promo?.scheduleStatus === "UPCOMING"
-        ? "Upcoming"
-        : "Ended"
-      : "Unavailable";
+        ? copy.upcoming
+        : copy.ended
+      : copy.unavailable;
 
   const comboItemCount = promo?.isCombo
     ? (promo.comboComponents?.length ?? 0) + (promo.comboChoiceGroups?.length ?? 0)
@@ -86,13 +93,13 @@ export function StitchMenuCard({
               ) : (
                 <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
               )}
-              <span className="truncate">{promo.promoBadge}</span>
+              <span className="truncate">{localizePromoLabel(promo.promoBadge, locale)}</span>
             </span>
           ) : promo?.scheduleStatus && promo.scheduleStatus !== "ACTIVE" ? (
             <span className="absolute left-1.5 top-1.5 inline-flex max-w-[calc(100%-34px)] items-center gap-1 truncate rounded-full bg-[#3B2A1E]/85 px-2 py-0.5 text-[9.5px] font-bold leading-tight text-white backdrop-blur-xs">
               <Clock className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
               <span className="truncate">
-                {promo.scheduleStatus === "UPCOMING" ? "Upcoming" : "Ended"}
+                {promo.scheduleStatus === "UPCOMING" ? copy.upcoming : copy.ended}
               </span>
             </span>
           ) : null}
@@ -112,16 +119,11 @@ export function StitchMenuCard({
           </span>
         </div>
 
-        {/* Title, Description & Uniform Meta Pills */}
+        {/* Dish Title & Uniform Meta Pills (Description shown inside ItemDetailSheet) */}
         <div className="flex flex-1 flex-col gap-1 min-w-0">
           <h2 className="line-clamp-2 min-h-[34px] font-[var(--urqr-font-display)] text-[13.5px] font-bold leading-[17px] text-[#3B2A1E]">
             {item.name}
           </h2>
-          {item.description ? (
-            <p className="line-clamp-2 text-[11px] leading-[15px] text-[#7A6A5A]">
-              {item.description}
-            </p>
-          ) : null}
 
           {(promo?.scheduleStatus && promo.scheduleStatus !== "ACTIVE") ||
           (!promo?.promoApplied && promo?.scheduleLabel) ||
@@ -138,14 +140,14 @@ export function StitchMenuCard({
                   className="inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full border border-[#E4D8C3] bg-[#FAF3E6] px-1.5 py-0.5 text-[10px] font-semibold text-[#5C3D26]"
                 >
                   <Clock className="h-2.5 w-2.5 shrink-0 text-[#8B5E3C]" aria-hidden="true" />
-                  <span>{item.etaMaxMinutes ?? item.etaMinMinutes} min</span>
+                  <span>{item.etaMaxMinutes ?? item.etaMinMinutes} {copy.min}</span>
                 </span>
               ) : null}
 
               {comboItemCount > 0 ? (
                 <span className="inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full border border-[#E4D8C3] bg-[#FDF5E8] px-1.5 py-0.5 text-[10px] font-semibold text-[#87451F]">
                   <Layers className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                  <span>{comboItemCount} Items</span>
+                  <span>{comboItemCount} {copy.itemsWord}</span>
                 </span>
               ) : null}
 
@@ -155,7 +157,7 @@ export function StitchMenuCard({
                   className="inline-flex max-w-full items-center truncate rounded-full border border-[#E7D4BA] bg-[#FDF5E8] px-1.5 py-0.5 text-[10px] font-semibold text-[#87451F]"
                 >
                   <span className="truncate">
-                    {promo.scheduleLabel ?? promo.unavailableReason ?? disabledLabel}
+                    {localizePromoLabel(promo.scheduleLabel ?? promo.unavailableReason, locale) || disabledLabel}
                   </span>
                 </span>
               ) : !promo?.promoApplied && promo?.scheduleLabel ? (
@@ -163,7 +165,7 @@ export function StitchMenuCard({
                   data-testid={`menu-upcoming-hh-${item.id}`}
                   className="inline-flex max-w-full items-center truncate rounded-full border border-[#E7D4BA] bg-[#FDF5E8] px-1.5 py-0.5 text-[10px] font-medium text-[#87451F]"
                 >
-                  <span className="truncate">{promo.scheduleLabel}</span>
+                  <span className="truncate">{localizePromoLabel(promo.scheduleLabel, locale)}</span>
                 </span>
               ) : promo?.promoApplied && promo?.promoSource === "HAPPY_HOUR" && promo?.happyHourEndsAt ? (
                 <span
@@ -172,7 +174,7 @@ export function StitchMenuCard({
                 >
                   <Zap className="h-2.5 w-2.5 shrink-0 fill-current" aria-hidden="true" />
                   <span className="truncate">
-                    {formatHappyHourEndsAt(promo.happyHourEndsAt) ?? ""}
+                    {formatHappyHourEndsAt(promo.happyHourEndsAt, undefined, locale) ?? ""}
                   </span>
                 </span>
               ) : promo?.unavailableReason && !promo.orderable ? (
@@ -180,7 +182,7 @@ export function StitchMenuCard({
                   data-testid={`menu-unavailable-reason-${item.id}`}
                   className="inline-flex max-w-full items-center truncate rounded-full border border-[var(--urqr-error-border)] bg-[var(--urqr-error-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--urqr-error)]"
                 >
-                  <span className="truncate">{promo.unavailableReason}</span>
+                  <span className="truncate">{localizePromoLabel(promo.unavailableReason, locale)}</span>
                 </span>
               ) : null}
 
@@ -249,7 +251,7 @@ export function StitchMenuCard({
             className="urqr-focus ml-auto inline-flex h-[30px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full bg-[#5C3D26] px-2.5 text-[11px] font-bold leading-none text-white transition-all duration-150 hover:bg-[#49301D] active:scale-[0.97] min-[400px]:h-[32px] min-[400px]:px-3 min-[400px]:text-[11.5px]"
           >
             <Plus className="h-3 w-3 shrink-0 min-[400px]:h-3.5 min-[400px]:w-3.5" strokeWidth={2.5} aria-hidden="true" />
-            <span>Add</span>
+            <span>{copy.add}</span>
           </button>
         )}
       </div>

@@ -1,3 +1,5 @@
+import { getCustomerUiCopy } from "./customerUiCopy";
+
 const inrFormatter = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
@@ -131,17 +133,19 @@ export function compareOrdersChronologically(
 export function formatHappyHourEndsAt(
   iso?: string | null,
   nowMs: number = Date.now(),
+  locale?: string | null,
 ): string | null {
   if (!iso?.trim()) return null;
   const endMs = Date.parse(iso);
   if (!Number.isFinite(endMs)) return null;
+  const copy = getCustomerUiCopy(locale);
   const diffMinutes = Math.max(0, Math.ceil((endMs - nowMs) / 60_000));
   const localTime = new Date(endMs).toLocaleTimeString("en-IN", {
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
   });
-  if (diffMinutes <= 0) return "Ending now";
-  if (diffMinutes < 60) return `Ends in ${diffMinutes}m (${localTime})`;
-  return `Ends ${localTime}`;
+  if (diffMinutes <= 0) return copy.endingNow;
+  if (diffMinutes < 60) return copy.formatEndsIn(diffMinutes, localTime);
+  return copy.formatEndsAt(localTime);
 }

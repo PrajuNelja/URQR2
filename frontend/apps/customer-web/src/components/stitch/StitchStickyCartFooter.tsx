@@ -1,11 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, ShoppingBag } from "lucide-react";
+import { getCustomerUiCopy } from "../../lib/customerUiCopy";
 import { formatINR } from "../../lib/money";
 
 export interface StitchStickyCartFooterProps {
   itemCount: number;
   totalPaise: number;
   previousOrdersTotalPaise?: number;
+  locale?: string;
 }
 
 /**
@@ -16,12 +18,14 @@ export function StitchStickyCartFooter({
   itemCount,
   totalPaise,
   previousOrdersTotalPaise = 0,
+  locale = "en",
 }: StitchStickyCartFooterProps) {
   if (itemCount <= 0) {
     return null;
   }
 
-  const label = itemCount === 1 ? "1 item" : `${itemCount} items`;
+  const copy = getCustomerUiCopy(locale);
+  const label = copy.formatItemCount(itemCount);
   const combinedTotalPaise = totalPaise + Math.max(0, previousOrdersTotalPaise);
 
   return (
@@ -46,7 +50,7 @@ export function StitchStickyCartFooter({
           </div>
           {previousOrdersTotalPaise > 0 ? (
             <p className="mt-0.5 truncate text-[10.5px] font-medium text-white/80">
-              Incl. Kitchen Bill ({formatINR(previousOrdersTotalPaise)})
+              {copy.inclKitchenBill} ({formatINR(previousOrdersTotalPaise)})
             </p>
           ) : null}
         </div>
@@ -56,7 +60,7 @@ export function StitchStickyCartFooter({
         to="/cart"
         className="urqr-focus inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FFFDF8] px-3.5 py-2 text-[12px] font-bold text-[#3B2A1E] shadow-xs transition-all duration-150 hover:bg-[#FAF3E6] active:scale-[0.98] min-[360px]:gap-1.5 min-[360px]:px-4 min-[360px]:text-[13px]"
       >
-        <span>View Order</span>
+        <span>{copy.viewOrder}</span>
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </Link>
     </div>
