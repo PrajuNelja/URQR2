@@ -240,7 +240,10 @@ public class CustomerPublicApiController {
                 order.whatsappMaskedPhone(),
                 order.loyaltyEnabled(),
                 order.whatsappReceiptsEnabled(),
-                order.loyaltyCustomerDetailsMode());
+                order.loyaltyCustomerDetailsMode(),
+                order.loyaltyEarnedPoints(),
+                order.loyaltyWalletBalance(),
+                order.customerName());
     }
 
     @GetMapping("/orders/{orderId}/chair-orders")
@@ -458,7 +461,8 @@ public class CustomerPublicApiController {
             java.util.Map<String, String> statusLabels,
             String loyaltyClaimCode, Long loyaltyClaimValuePaise, String whatsappStatus,
             String whatsappMaskedPhone, Boolean loyaltyEnabled, Boolean whatsappReceiptsEnabled,
-            String loyaltyCustomerDetailsMode) {
+            String loyaltyCustomerDetailsMode, Long loyaltyEarnedPoints, Long loyaltyWalletBalance,
+            String customerName) {
         public OrderStatusResponse(String orderId, String orderNumber, String status, String kitchenStatus,
                 List<CustomerPublicApiService.OrderItemResponse> items, long subtotalPaise, long taxPaise,
                 long totalPaise, Instant createdAt, Instant updatedAt, String hotelName, String tableCode,
@@ -482,7 +486,8 @@ public class CustomerPublicApiController {
                     receiptHeader, receiptFooter, selfCheckoutEnabled, payAtCounterEnabled, paidPaise,
                     balanceDuePaise, liveEtaEnabled, serverTime, etaStatus, etaMinMinutes, etaMaxMinutes,
                     etaLabel, etaOverdue, stationProgress, guestLocale, allergyAlert, allergyNote, statusLabels,
-                    null, null, null, null, Boolean.FALSE, Boolean.FALSE, "OPTIONAL_DETAILS");
+                    null, null, null, null, Boolean.FALSE, Boolean.FALSE, "OPTIONAL_DETAILS",
+                    null, null, null);
         }
         public OrderStatusResponse(String orderId, String orderNumber, String status, String kitchenStatus,
                 List<CustomerPublicApiService.OrderItemResponse> items, long subtotalPaise, long taxPaise,

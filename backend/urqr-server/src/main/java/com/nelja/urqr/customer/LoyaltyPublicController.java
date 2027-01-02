@@ -12,6 +12,7 @@ import jakarta.validation.constraints.Size;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,6 +28,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @RestController
 @RequestMapping("/api/v1/public/loyalty")
+@Transactional
 public class LoyaltyPublicController {
 
     private final LoyaltyAndWhatsAppService loyalty;
@@ -47,6 +49,7 @@ public class LoyaltyPublicController {
     }
 
     @GetMapping("/policy")
+    @Transactional(readOnly = true)
     @Operation(summary = "Get active Platform Admin Feature 5 policy and mode for a hotel/chair")
     public LoyaltyAndWhatsAppService.Feature5Policy policy(
             @RequestParam(required = false) String hotelCode,
@@ -143,6 +146,7 @@ public class LoyaltyPublicController {
     }
 
     @GetMapping("/whatsapp/status")
+    @Transactional(readOnly = true)
     @Operation(summary = "Get WhatsApp digital receipt delivery status for a tracked order")
     public Map<String, Object> whatsappStatus(
             @RequestParam String orderId,

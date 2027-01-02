@@ -775,6 +775,9 @@ public class CustomerPublicApiService {
         OrderFeedbackRow feedback = loadOrderFeedback(hotelId, orderId);
         String loyaltyClaimCode = null;
         Long loyaltyClaimValuePaise = null;
+        Long loyaltyEarnedPoints = null;
+        Long loyaltyWalletBalance = null;
+        String orderCustomerName = null;
         String waStatus = null;
         String waMaskedPhone = null;
         boolean loyaltyEnabled = false;
@@ -785,6 +788,39 @@ public class CustomerPublicApiService {
             loyaltyEnabled = pol.loyaltyEnabled();
             waEnabled = pol.whatsappReceiptsEnabled();
             f5Mode = pol.detailsMode();
+            List<Map<String, Object>> ordGuestRows = jdbc.queryForList("""
+                    SELECT customer_name, loyalty_wallet_id
+                      FROM pos_order
+                     WHERE hotel_id = ? AND id = ?
+                     LIMIT 1
+                    """, hotelId, orderId);
+            String ordWalletId = null;
+            if (!ordGuestRows.isEmpty()) {
+                orderCustomerName = cleanDetail(ordGuestRows.getFirst().get("customer_name"));
+                ordWalletId = cleanDetail(ordGuestRows.getFirst().get("loyalty_wallet_id"));
+            }
+            Number earnedSum = jdbc.queryForObject("""
+                    SELECT COALESCE(SUM(points_delta), 0)
+                      FROM loyalty_transaction
+                     WHERE hotel_id = ? AND order_id = ? AND tx_type = 'EARN' AND status = 'APPLIED'
+                    """, Number.class, hotelId, orderId);
+            if (earnedSum != null && earnedSum.longValue() > 0) {
+                loyaltyEarnedPoints = earnedSum.longValue();
+            }
+            if (ordWalletId != null) {
+                List<Map<String, Object>> walletRows = jdbc.queryForList("""
+                        SELECT GREATEST(0, points_balance - locked_points) AS avail, customer_name
+                          FROM loyalty_wallet
+                         WHERE hotel_id = ? AND id = ?
+                         LIMIT 1
+                        """, hotelId, ordWalletId);
+                if (!walletRows.isEmpty()) {
+                    loyaltyWalletBalance = ((Number) walletRows.getFirst().get("avail")).longValue();
+                    if (orderCustomerName == null) {
+                        orderCustomerName = cleanDetail(walletRows.getFirst().get("customer_name"));
+                    }
+                }
+            }
             List<Map<String, Object>> claims = jdbc.queryForList("""
                     SELECT claim_code_display, reward_points FROM loyalty_reward_claim
                      WHERE hotel_id = ? AND order_id = ? AND status = 'ISSUED'
@@ -827,7 +863,8 @@ public class CustomerPublicApiService {
                 effectiveLocale, order.allergyAlert(), order.allergyNote(),
                 loc.statusLabelsForLocale(effectiveLocale),
                 loyaltyClaimCode, loyaltyClaimValuePaise, waStatus, waMaskedPhone,
-                loyaltyEnabled, waEnabled, f5Mode);
+                loyaltyEnabled, waEnabled, f5Mode,
+                loyaltyEarnedPoints, loyaltyWalletBalance, orderCustomerName);
     }
 
     private OrderFeedbackRow loadOrderFeedback(String hotelId, String orderId) {
@@ -959,19 +996,20 @@ public class CustomerPublicApiService {
     }
 
     private ExistingOrder findByIdempotency(String hotelId, String tableId, String chairId, String keyHash) {
-        List<ExistingOrder> rows = jdbc.query("""
+        boolean hasChair = chairId != null && !chairId.isBlank();
+        String scopeClause = hasChair ? "chair_id = ?" : "chair_id IS NULL AND table_id = ?";
+        String scopeId = hasChair ? chairId : tableId;
+        String sql = """
                 SELECT id, order_number, created_at, subtotal, tax_total, grand_total,
                        tracking_token_hash, idempotency_request_hash
                   FROM pos_order
                  WHERE hotel_id = ? AND idempotency_key_hash = ?
-                   AND ((? IS NULL AND chair_id IS NULL AND table_id = ?)
-                        OR (? IS NOT NULL AND chair_id = ?))
-                   AND order_source = 'QR_CUSTOMER'
-                """, (rs, row) -> new ExistingOrder(rs.getString("id"), rs.getString("order_number"),
+                   AND\s""" + scopeClause + "\n AND order_source = 'QR_CUSTOMER'\n";
+        List<ExistingOrder> rows = jdbc.query(sql, (rs, row) -> new ExistingOrder(rs.getString("id"), rs.getString("order_number"),
                 rs.getTimestamp("created_at").toInstant(), rs.getBigDecimal("subtotal"),
                 rs.getBigDecimal("tax_total"), rs.getBigDecimal("grand_total"),
                 rs.getString("tracking_token_hash"), rs.getString("idempotency_request_hash")),
-                hotelId, keyHash, chairId, tableId, chairId, chairId);
+                hotelId, keyHash, scopeId);
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
@@ -1659,7 +1697,33 @@ public class CustomerPublicApiService {
             String guestLocale, Boolean allergyAlert, String allergyNote, Map<String, String> statusLabels,
             String loyaltyClaimCode, Long loyaltyClaimValuePaise, String whatsappStatus,
             String whatsappMaskedPhone, Boolean loyaltyEnabled, Boolean whatsappReceiptsEnabled,
-            String loyaltyCustomerDetailsMode) {
+            String loyaltyCustomerDetailsMode, Long loyaltyEarnedPoints, Long loyaltyWalletBalance,
+            String customerName) {
+        public OrderStatusResponse(String orderId, String orderNumber, String status, String kitchenStatus,
+                List<OrderItemResponse> items, long subtotalPaise, long taxPaise, long totalPaise,
+                Instant createdAt, Instant updatedAt, String hotelName, String tableCode, String tableLabel,
+                Long cgstPaise, Long sgstPaise, Long vatPaise, Long discountPaise,
+                String hotelGstin, String hotelAddress, String hotelPhone, String chairCode,
+                Integer feedbackRating, List<String> feedbackTags, Instant feedbackCreatedAt,
+                String receiptHeader, String receiptFooter, Boolean selfCheckoutEnabled,
+                Boolean payAtCounterEnabled,
+                Boolean liveEtaEnabled, Instant serverTime, String etaStatus, Integer etaMinMinutes,
+                Integer etaMaxMinutes, String etaLabel, Boolean etaOverdue,
+                List<LiveOrderEtaService.StationProgressSummary> stationProgress,
+                String guestLocale, Boolean allergyAlert, String allergyNote, Map<String, String> statusLabels,
+                String loyaltyClaimCode, Long loyaltyClaimValuePaise, String whatsappStatus,
+                String whatsappMaskedPhone, Boolean loyaltyEnabled, Boolean whatsappReceiptsEnabled,
+                String loyaltyCustomerDetailsMode) {
+            this(orderId, orderNumber, status, kitchenStatus, items, subtotalPaise, taxPaise, totalPaise,
+                    createdAt, updatedAt, hotelName, tableCode, tableLabel, cgstPaise, sgstPaise, vatPaise,
+                    discountPaise, hotelGstin, hotelAddress, hotelPhone, chairCode, feedbackRating, feedbackTags,
+                    feedbackCreatedAt, receiptHeader, receiptFooter, selfCheckoutEnabled, payAtCounterEnabled,
+                    liveEtaEnabled, serverTime, etaStatus, etaMinMinutes, etaMaxMinutes, etaLabel, etaOverdue,
+                    stationProgress, guestLocale, allergyAlert, allergyNote, statusLabels,
+                    loyaltyClaimCode, loyaltyClaimValuePaise, whatsappStatus, whatsappMaskedPhone,
+                    loyaltyEnabled, whatsappReceiptsEnabled, loyaltyCustomerDetailsMode,
+                    null, null, null);
+        }
         public OrderStatusResponse(String orderId, String orderNumber, String status, String kitchenStatus,
                 List<OrderItemResponse> items, long subtotalPaise, long taxPaise, long totalPaise,
                 Instant createdAt, Instant updatedAt, String hotelName, String tableCode, String tableLabel,
