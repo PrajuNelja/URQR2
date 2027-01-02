@@ -95,6 +95,18 @@ public class InventoryController {
         return inventory.replaceAddonRecipe(tenant.hotelId(jwt), tenant.userId(jwt), addonId, components);
     }
 
+
+    @Operation(summary = "Enable portion stock without entering a recipe; retries preserve the balance")
+    @PutMapping("/menu-items/{menuItemId}/finished-stock")
+    public InventoryService.IngredientView finishedStock(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable String menuItemId, @Valid @RequestBody FinishedStockRequest request) {
+        return inventory.enableFinishedStock(tenant.hotelId(jwt), tenant.userId(jwt),
+                menuItemId, request.initialQuantity());
+    }
+
+    public record FinishedStockRequest(@NotNull @DecimalMin("0")
+            @jakarta.validation.constraints.Digits(integer = 9, fraction = 0) BigDecimal initialQuantity) { }
+
     public record CreateIngredientRequest(@NotBlank @Size(max = 120) String name,
             @NotBlank @Size(max = 16) String baseUnit,
             @NotNull @DecimalMin("0.000") BigDecimal initialQuantity) { }

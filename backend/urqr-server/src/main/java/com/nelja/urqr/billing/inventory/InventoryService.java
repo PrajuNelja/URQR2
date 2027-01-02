@@ -318,6 +318,43 @@ public class InventoryService implements InventoryOrderLifecycle {
         }
     }
 
+
+    /** One unit per sale, using the same reservation ledger as ingredient stock. */
+    @Transactional
+    @CacheEvict(cacheNames = {"inventoryRecipes", "publicMenu"}, allEntries = true)
+    public IngredientView enableFinishedStock(String hotelId, String actorId, String menuItemId,
+            BigDecimal initialQuantity) {
+        rls.bindHotel(hotelId);
+        BigDecimal quantity = nonNegative(initialQuantity, "Initial quantity");
+        if (quantity.stripTrailingZeros().scale() > 0) throw bad("Enter a whole number of portions");
+        List<String> names = jdbc.queryForList(
+                "SELECT name FROM menu_item WHERE hotel_id=? AND id=? FOR UPDATE",
+                String.class, hotelId, menuItemId);
+        if (names.isEmpty()) throw missing("Menu item not found");
+        String id = UUID.nameUUIDFromBytes(("finished:" + hotelId + ":" + menuItemId)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        List<RecipeLine> current = listRecipe(hotelId, menuItemId);
+        if (current.size() == 1 && id.equals(current.getFirst().ingredientId())
+                && BigDecimal.ONE.compareTo(current.getFirst().quantityPerUnit()) == 0) {
+            return ingredient(hotelId, id); // A retry never adds opening stock again.
+        }
+        if (!current.isEmpty()) throw conflict("This item already has a recipe. Its stock tracking was not changed.");
+        Boolean exists = jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM inventory_ingredient WHERE hotel_id=? AND id=?)",
+                Boolean.class, hotelId, id);
+        if (Boolean.TRUE.equals(exists)) throw conflict("Finished stock already exists. Review its stock and recipe before reconnecting.");
+        String name = "Portions: " + names.getFirst();
+        if (name.length() > 120) name = name.substring(0, 120);
+        jdbc.update("INSERT INTO inventory_ingredient(id,hotel_id,name,base_unit) VALUES (?,?,?,'PORTION')",
+                id, hotelId, name);
+        jdbc.update("INSERT INTO inventory_balance(hotel_id,ingredient_id,available_quantity) VALUES (?,?,?)",
+                hotelId, id, quantity);
+        if (quantity.signum() > 0) movement(hotelId, id, null, "RECEIPT", quantity, "Initial finished-item stock", actorId);
+        replaceRecipe(hotelId, actorId, menuItemId, List.of(new RecipeLine(id, BigDecimal.ONE)));
+        audit.record(hotelId, actorId, "FINISHED_STOCK_ENABLED", "MenuItem", menuItemId, null, quantity.toPlainString());
+        return ingredient(hotelId, id);
+    }
+
     @Transactional(readOnly = true)
     public List<IngredientView> listIngredients(String hotelId) {
         rls.bindHotel(hotelId);
@@ -422,6 +459,7 @@ public class InventoryService implements InventoryOrderLifecycle {
         Boolean itemExists = jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM menu_item WHERE hotel_id=? AND id=?)",
                 Boolean.class, hotelId, menuItemId);
         if (!Boolean.TRUE.equals(itemExists)) throw missing("Menu item not found");
+        jdbc.queryForList("SELECT id FROM menu_item WHERE hotel_id=? AND id=? FOR UPDATE", String.class, hotelId, menuItemId);
         Map<String, BigDecimal> components = normalizeRecipe(hotelId, requested);
         jdbc.update("UPDATE recipe_component SET active=FALSE, updated_at=clock_timestamp() WHERE hotel_id=? AND menu_item_id=? AND active=TRUE",
                 hotelId, menuItemId);

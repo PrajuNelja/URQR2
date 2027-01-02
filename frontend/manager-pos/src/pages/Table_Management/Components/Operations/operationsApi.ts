@@ -334,3 +334,8 @@ export async function listVoidRequests(orderId: string) {
     `/orders/${encodeURIComponent(orderId)}/void-requests`,
   )).data;
 }
+
+export async function enableFinishedStock(menuItemId: string, initialQuantity: number): Promise<IngredientView> {
+  const response = await apiClient.put<IngredientView>("/inventory/menu-items/" + encodeURIComponent(menuItemId) + "/finished-stock", { initialQuantity });
+  return response.data;
+}

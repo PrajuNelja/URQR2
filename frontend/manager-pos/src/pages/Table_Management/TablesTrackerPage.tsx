@@ -425,15 +425,15 @@ export function TablesTrackerPage({
                       </span>
                     </div>
 
-                    <div className="flex flex-col items-center gap-1.5 my-1">
+                    <div className="flex w-full min-w-0 flex-col items-center gap-1.5 my-1">
                       {isMergedGroup
                         ? <GitMerge size={38} className={`w-10 h-10 ${meta.iconClass}`} aria-hidden="true" />
                         : <Armchair size={40} className={`w-10 h-10 ${meta.iconClass}`} aria-hidden="true" />}
                       <span className="text-lg font-extrabold tracking-tight text-[#2B1F17] dark:text-[#F5EEE0]">
-                        {isMergedGroup ? `Merged bill · ${chair.billGroupId?.slice(0, 8)}` : chair.chairCode}
+                        {isMergedGroup ? "Merged chairs" : chair.chairCode}
                       </span>
-                      {isMergedGroup && <span className="max-w-full truncate text-[11px] font-semibold text-[#78695B] dark:text-[#BFAEA0]">{chair.billGroupChairCodes?.join(" · ")}</span>}
-                      {isMergedGroup && (chair.billGroupWaiterNames?.length ?? 0) > 0 && <span className="max-w-full truncate text-[10px] text-[#78695B] dark:text-[#BFAEA0]">Waiters: {chair.billGroupWaiterNames?.join(", ")}</span>}
+                      {isMergedGroup && <span className="max-w-full whitespace-normal [overflow-wrap:anywhere] text-center text-[11px] font-semibold text-[#78695B] dark:text-[#BFAEA0]">{chair.billGroupChairCodes?.join(" · ")}</span>}
+                      {isMergedGroup && (chair.billGroupWaiterNames?.length ?? 0) > 0 && <span className="max-w-full whitespace-normal [overflow-wrap:anywhere] text-center text-[10px] text-[#78695B] dark:text-[#BFAEA0]">Waiters: {chair.billGroupWaiterNames?.join(", ")}</span>}
                     </div>
                   </div>
 

@@ -1,3 +1,4 @@
+import { useChairDragMerge } from "./useChairDragMerge";
 import {
   Armchair,
   BellRing,
@@ -73,6 +74,7 @@ export function WaiterMobileFloorGrid({
   onRetry,
   onSelectChair,
 }: WaiterMobileFloorGridProps) {
+  const merge = useChairDragMerge(filteredTables);
   const emptyCopy = getWaiterMobileFloorEmptyCopy(
     filterTab,
     searchQuery,
@@ -81,6 +83,7 @@ export function WaiterMobileFloorGrid({
 
   return (
     <div className="flex-1 flex flex-col gap-3 min-w-0">
+      {merge.controls}
       {/* Standalone Search Bar + Filter Pills (no background card wrapper) */}
       <div className="space-y-2.5 min-w-0">
         <div className="relative w-full">
@@ -222,7 +225,7 @@ export function WaiterMobileFloorGrid({
                 cancellationsByChairCode?.get(table.tableCode) ?? [];
               const hasCancellationNotice = chairCancellations.length > 0;
               const chairDisplay = isMergedGroup
-                ? `Merged bill · ${table.billGroupId?.slice(0, 8)}`
+                ? "Merged chairs"
                 : formatWaiterFloorChairLabel(table.tableCode);
               const iconColorClass =
                 showActiveCall && callMeta
@@ -240,6 +243,7 @@ export function WaiterMobileFloorGrid({
               return (
                 <button
                   key={table.tableId}
+                  {...merge.cardProps(table.tableCode)}
                   type="button"
                   data-testid={isMergedGroup ? `waiter-mobile-bill-group-${table.billGroupId}` : `waiter-mobile-chair-card-${table.tableCode}`}
                   onClick={() => onSelectChair(table.tableCode)}
@@ -298,8 +302,8 @@ export function WaiterMobileFloorGrid({
                     <span className="text-lg font-extrabold tracking-tight text-[#2B1F17] dark:text-[#F5EEE0] truncate max-w-full">
                       {chairDisplay}
                     </span>
-                    {isMergedGroup && <span className="max-w-full truncate text-[10px] font-semibold text-[#78695B] dark:text-[#BFAEA0]">{table.billGroupChairCodes?.join(" · ")}</span>}
-                    {isMergedGroup && (table.billGroupWaiterNames?.length ?? 0) > 0 && <span className="max-w-full truncate text-[9px] text-[#78695B] dark:text-[#BFAEA0]">{table.billGroupWaiterNames?.join(", ")}</span>}
+                    {isMergedGroup && <span className="max-w-full whitespace-normal break-words text-center text-[10px] font-semibold text-[#78695B] dark:text-[#BFAEA0]">{table.billGroupChairCodes?.join(" · ")}</span>}
+                    {isMergedGroup && (table.billGroupWaiterNames?.length ?? 0) > 0 && <span className="max-w-full whitespace-normal break-words text-center text-[9px] text-[#78695B] dark:text-[#BFAEA0]">{table.billGroupWaiterNames?.join(", ")}</span>}
                   </div>
 
                   <div className="pl-3 pr-2.5 py-2 bg-[#FAF3E6]/70 dark:bg-[#2E241C]/70 border-t border-[#E6DEC8] dark:border-[#43352A] flex items-center justify-between gap-1 text-[11px] min-w-0">

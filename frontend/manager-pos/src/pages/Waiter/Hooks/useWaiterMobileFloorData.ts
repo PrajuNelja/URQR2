@@ -81,7 +81,7 @@ export function useWaiterMobileFloorData(params: UseWaiterMobileFloorDataParams)
           itemCount: table.billGroupItemCount ?? 0,
           grandTotal: table.billGroupGrandTotal ?? 0,
           balanceDue: table.billGroupBalanceDue ?? 0,
-          tableLabel: `Merged bill ${groupId.slice(0, 8)}`,
+          tableLabel: "Merged chairs",
         };
       }
       const hasCall = callsByTableCode.has(card.tableCode);

@@ -12,6 +12,7 @@ import {
   type PendingInventoryAdjustment,
 } from "./inventoryAdjustmentRetry";
 import {
+  enableFinishedStock,
   adjustIngredientStock,
   createIngredient,
   getAddonRecipe,
@@ -49,6 +50,8 @@ function InventoryForms() {
   const queryClient = useQueryClient();
   const tenantId = useAuthStore((state) => state.tenantId);
   const online = useNetworkStatus();
+  const [finishedItem, setFinishedItem] = useState("");
+  const [finishedQuantity, setFinishedQuantity] = useState("0");
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("g");
   const [openingQuantity, setOpeningQuantity] = useState("0");
@@ -93,6 +96,11 @@ function InventoryForms() {
   const refreshInventory = async () => {
     await queryClient.invalidateQueries({ queryKey: INGREDIENTS_KEY });
   };
+  const finishedMutation = useMutation({
+    mutationFn: () => enableFinishedStock(finishedItem, Number(finishedQuantity)),
+    onSuccess: async () => { setNotice("Portion tracking enabled. Stock is reserved when ordered."); setError(""); await refreshInventory(); await queryClient.invalidateQueries({ queryKey: ["manager-inventory", tenantId, "recipe"] }); },
+    onError: (failure) => { setError(apiMessage(failure, "Could not enable portion tracking.")); setNotice(""); },
+  });
   const createMutation = useMutation({
     mutationFn: () => createIngredient({ name: name.trim(), baseUnit: unit.trim(), initialQuantity: Number(openingQuantity) }),
     onSuccess: async () => { setName(""); setOpeningQuantity("0"); setNotice("Ingredient created."); setError(""); await refreshInventory(); },
@@ -173,20 +181,38 @@ function InventoryForms() {
   const isLoading = ingredientsQuery.isLoading || itemsQuery.isLoading;
   const isBusy = createMutation.isPending || adjustMutation.isPending || recipeMutation.isPending;
   return (
-    <main className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto bg-[#F7F1E5] px-4 py-5 text-[#3B2A1E] dark:bg-[#1D1712] dark:text-[#F5EEE0] sm:px-6 lg:px-8">
+    <main className="flex min-w-0 min-h-0 flex-1 flex-col gap-5 overflow-y-auto bg-[#F7F1E5] px-4 py-5 text-[#3B2A1E] dark:bg-[#1D1712] dark:text-[#F5EEE0] sm:px-6 lg:px-8">
       <header className="flex flex-wrap items-end justify-between gap-3">
-        <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-[#8A5634]">Manager workspace</p><h1 className="mt-1 text-2xl font-extrabold tracking-tight">Inventory & recipes</h1><p className="mt-1 max-w-2xl text-sm text-[#78695B] dark:text-[#BFAEA0]">Track ingredient stock and connect recipes to menu items and add-ons.</p></div>
+        <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-[#8A5634]">Manager workspace</p><h1 className="mt-1 text-2xl font-extrabold tracking-tight">Inventory</h1><p className="mt-1 max-w-2xl text-sm text-[#78695B] dark:text-[#BFAEA0]">Track ingredient stock and connect recipes to menu items and add-ons.</p></div>
         <Button variant="secondary" leftIcon={<RotateCw size={16} />} onClick={() => { void ingredientsQuery.refetch(); void itemsQuery.refetch(); }} disabled={!online}>Refresh</Button>
       </header>
       {!online && <div role="status" className="rounded-xl border border-[#F3D9A4] bg-[#FEF6E7] px-4 py-3 text-sm font-semibold text-[#92400E]">Inventory changes need a network connection.</div>}
       {(notice || error) && <div role={error ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-semibold ${error ? "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]" : "border-[#CBE3D1] bg-[#EEF7F0] text-[#2A7B46]"}`}>{error || notice}</div>}
+
+      <section className="min-w-0 rounded-2xl border border-[#E4D8C3] bg-[#FFFDF8] p-4 dark:bg-[#251D17]">
+        <h2 className="font-bold">Finished-item stock (optional)</h2>
+        <p className="mt-1 text-sm text-[#78695B]">Count portions or packaged items without entering a recipe. Each ordered unit reserves one portion. Existing recipes are protected.</p>
+        <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); finishedMutation.mutate(); }}>
+          <label className="min-w-0 text-sm">Menu item
+            <select required value={finishedItem} onChange={event => setFinishedItem(event.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-xl border bg-transparent px-3">
+              <option value="">Choose an item</option>{items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          <label className="min-w-0 text-sm">Opening portions / units
+            <input required type="number" min="0" max="999999999" step="1" value={finishedQuantity} onChange={event => setFinishedQuantity(event.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-xl border bg-transparent px-3 text-base" />
+          </label>
+          <Button type="submit" disabled={!online || !finishedItem || finishedMutation.isPending}>{finishedMutation.isPending ? "Saving…" : "Enable portion tracking"}</Button>
+        </form>
+        <p className="mt-2 text-sm text-[#78695B]">Use the stock list below to replenish portions or record waste. Ingredient recipes remain optional.</p>
+      </section>
+
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
         <section className="overflow-hidden rounded-2xl border border-[#E4D8C3] bg-[#FFFDF8] shadow-sm dark:border-[#43352A] dark:bg-[#251D17]">
-          <div className="flex items-center gap-3 border-b border-[#E4D8C3] px-4 py-4 dark:border-[#43352A]"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5ECE4] text-[#8A5634]"><Boxes size={18} /></span><div><h2 className="font-bold">Ingredients</h2><p className="text-xs text-[#78695B]">Available and reserved quantities</p></div></div>
-          <form className="grid gap-2 border-b border-[#EEE5D7] p-4 sm:grid-cols-[1fr_90px_110px_auto] dark:border-[#43352A]" onSubmit={(event) => { event.preventDefault(); setError(""); createMutation.mutate(); }}>
-            <label className="sr-only" htmlFor="inventory-ingredient-name">Ingredient name</label><input id="inventory-ingredient-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Ingredient name" maxLength={120} className="min-h-10 rounded-xl border border-[#D9CDB8] bg-white px-3 text-sm outline-none focus:border-[#8A5634] dark:border-[#43352A] dark:bg-[#1D1712]" required />
-            <label className="sr-only" htmlFor="inventory-base-unit">Base unit</label><input id="inventory-base-unit" value={unit} onChange={(event) => setUnit(event.target.value)} placeholder="Unit" maxLength={16} className="min-h-10 rounded-xl border border-[#D9CDB8] bg-white px-3 text-sm outline-none focus:border-[#8A5634] dark:border-[#43352A] dark:bg-[#1D1712]" required />
-            <label className="sr-only" htmlFor="inventory-opening-quantity">Opening quantity</label><input id="inventory-opening-quantity" type="number" min="0" step="0.001" value={openingQuantity} onChange={(event) => setOpeningQuantity(event.target.value)} aria-label="Opening quantity" className="min-h-10 rounded-xl border border-[#D9CDB8] bg-white px-3 text-sm outline-none focus:border-[#8A5634] dark:border-[#43352A] dark:bg-[#1D1712]" required />
+          <div className="flex items-center gap-3 border-b border-[#E4D8C3] px-4 py-4 dark:border-[#43352A]"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5ECE4] text-[#8A5634]"><Boxes size={18} /></span><div><h2 className="font-bold">Stock</h2><p className="text-xs text-[#78695B]">Available and reserved quantities</p></div></div>
+          <form className="grid gap-2 border-b border-[#EEE5D7] p-4 sm:grid-cols-2 dark:border-[#43352A]" onSubmit={(event) => { event.preventDefault(); setError(""); createMutation.mutate(); }}>
+            <label className="sr-only" htmlFor="inventory-ingredient-name">Ingredient name</label><input id="inventory-ingredient-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Ingredient name" maxLength={120} className="min-w-0 min-h-10 rounded-xl border border-[#D9CDB8] bg-white px-3 text-sm outline-none focus:border-[#8A5634] dark:border-[#43352A] dark:bg-[#1D1712]" required />
+            <label className="sr-only" htmlFor="inventory-base-unit">Base unit</label><input id="inventory-base-unit" value={unit} onChange={(event) => setUnit(event.target.value)} placeholder="Unit" maxLength={16} className="min-w-0 min-h-10 rounded-xl border border-[#D9CDB8] bg-white px-3 text-sm outline-none focus:border-[#8A5634] dark:border-[#43352A] dark:bg-[#1D1712]" required />
+            <label className="sr-only" htmlFor="inventory-opening-quantity">Opening quantity</label><input id="inventory-opening-quantity" type="number" min="0" step="0.001" value={openingQuantity} onChange={(event) => setOpeningQuantity(event.target.value)} aria-label="Opening quantity" className="min-w-0 min-h-10 rounded-xl border border-[#D9CDB8] bg-white px-3 text-sm outline-none focus:border-[#8A5634] dark:border-[#43352A] dark:bg-[#1D1712]" required />
             <Button type="submit" disabled={!online || !name.trim() || !unit.trim() || createMutation.isPending} leftIcon={<PackagePlus size={15} />}>Add</Button>
           </form>
           {isLoading ? <div className="p-5 text-sm text-[#78695B]">Loading inventory…</div> : ingredients.length === 0 ? <div className="p-6 text-sm text-[#78695B]">No ingredients yet. Add one above to start tracking stock.</div> : <div className="divide-y divide-[#EEE5D7] dark:divide-[#43352A]">{ingredients.map((ingredient) => {
@@ -198,7 +224,7 @@ function InventoryForms() {
             return <article key={ingredient.id} className="p-4">
               <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-bold">{ingredient.name}</h3><p className="mt-1 text-xs text-[#78695B]">{quantity(ingredient.availableQuantity - ingredient.reservedQuantity)} {ingredient.baseUnit} available · {quantity(ingredient.reservedQuantity)} reserved</p></div><span className="rounded-full bg-[#EEF7F0] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#2A7B46]">{ingredient.active ? "Active" : "Inactive"}</span></div>
               {pending && <p role="status" className="mt-2 text-xs font-semibold text-[#92400E]">A previous adjustment may have completed. Retry these same values to confirm it safely.</p>}
-              <div className="mt-3 grid gap-2 sm:grid-cols-[130px_1fr_auto]"><label className="sr-only" htmlFor={`stock-delta-${ingredient.id}`}>Stock adjustment for {ingredient.name}</label><input id={`stock-delta-${ingredient.id}`} type="number" step="0.001" value={form.delta} disabled={Boolean(pending)} onChange={(event) => setAdjustments((current) => ({ ...current, [ingredient.id]: { ...form, delta: event.target.value } }))} placeholder={`± ${ingredient.baseUnit}`} className="min-h-9 rounded-lg border border-[#D9CDB8] bg-white px-3 text-sm dark:border-[#43352A] dark:bg-[#1D1712]" /><label className="sr-only" htmlFor={`stock-reason-${ingredient.id}`}>Reason for {ingredient.name} adjustment</label><input id={`stock-reason-${ingredient.id}`} value={form.reason} disabled={Boolean(pending)} onChange={(event) => setAdjustments((current) => ({ ...current, [ingredient.id]: { ...form, reason: event.target.value } }))} placeholder="Reason for adjustment" maxLength={500} className="min-h-9 rounded-lg border border-[#D9CDB8] bg-white px-3 text-sm dark:border-[#43352A] dark:bg-[#1D1712]" /><Button size="sm" variant="secondary" disabled={!online || !form.delta || !form.reason.trim() || adjustMutation.isPending} onClick={() => {
+              <div className="mt-3 grid gap-2 sm:grid-cols-2"><label className="sr-only" htmlFor={`stock-delta-${ingredient.id}`}>Stock adjustment for {ingredient.name}</label><input id={`stock-delta-${ingredient.id}`} type="number" step="0.001" value={form.delta} disabled={Boolean(pending)} onChange={(event) => setAdjustments((current) => ({ ...current, [ingredient.id]: { ...form, delta: event.target.value } }))} placeholder={`± ${ingredient.baseUnit}`} className="min-w-0 min-h-9 rounded-lg border border-[#D9CDB8] bg-white px-3 text-sm dark:border-[#43352A] dark:bg-[#1D1712]" /><label className="sr-only" htmlFor={`stock-reason-${ingredient.id}`}>Reason for {ingredient.name} adjustment</label><input id={`stock-reason-${ingredient.id}`} value={form.reason} disabled={Boolean(pending)} onChange={(event) => setAdjustments((current) => ({ ...current, [ingredient.id]: { ...form, reason: event.target.value } }))} placeholder="Reason for adjustment" maxLength={500} className="min-w-0 min-h-9 rounded-lg border border-[#D9CDB8] bg-white px-3 text-sm dark:border-[#43352A] dark:bg-[#1D1712]" /><Button size="sm" variant="secondary" disabled={!online || !form.delta || !form.reason.trim() || adjustMutation.isPending} onClick={() => {
                 setError("");
                 setNotice("");
                 if (!tenantId || !Number.isFinite(Number(form.delta)) || !form.reason.trim()) {
@@ -233,15 +259,15 @@ function InventoryForms() {
             <label htmlFor="inventory-recipe-target" className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-[#78695B]">Menu item or add-on</label>
             <select id="inventory-recipe-target" value={recipeTarget} onChange={(event) => { setRecipeTarget(event.target.value); setDraftRecipe({}); setRecipeUnit({}); setError(""); }} className="min-h-10 w-full rounded-xl border border-[#D9CDB8] bg-white px-3 text-sm dark:border-[#43352A] dark:bg-[#1D1712]"><option value="">Choose a menu item</option>{targets.map((target) => <option key={target.value} value={target.value}>{target.label}</option>)}</select>
             {!selectedTarget ? <p className="mt-4 text-sm text-[#78695B]">Choose an item to view or edit its recipe.</p> : recipeQuery.isLoading ? <p className="mt-4 text-sm text-[#78695B]">Loading recipe…</p> : ingredients.length === 0 ? <p className="mt-4 text-sm text-[#78695B]">Add ingredients before configuring a recipe.</p> : <>
-              <div className="mt-4 max-h-[420px] space-y-2 overflow-y-auto pr-1">{ingredients.filter((ingredient) => ingredient.active).map((ingredient) => <div key={ingredient.id} className="grid grid-cols-[1fr_120px] items-center gap-3 rounded-xl border border-[#EEE5D7] p-3 dark:border-[#43352A]"><span className="min-w-0"><span className="block truncate text-sm font-semibold">{ingredient.name}</span><span className="text-[11px] text-[#78695B]">per menu unit {recipeUnits(ingredient.baseUnit).length ? (
+              <div className="mt-4 max-h-[420px] space-y-2 overflow-y-auto pr-1">{ingredients.filter((ingredient) => ingredient.active).map((ingredient) => <div key={ingredient.id} className="grid grid-cols-[minmax(0,1fr)_100px] items-center gap-3 rounded-xl border border-[#EEE5D7] p-3 dark:border-[#43352A]"><span className="min-w-0"><span className="block truncate text-sm font-semibold">{ingredient.name}</span><span className="text-[11px] text-[#78695B]">per menu unit {recipeUnits(ingredient.baseUnit).length ? (
                 <select aria-label={`${ingredient.name} recipe unit`} value={recipeUnit[ingredient.id] ?? ingredient.baseUnit}
                   disabled={recipeMutation.isPending}
                   onChange={(event) => setRecipeUnit((current) => ({ ...current, [ingredient.id]: event.target.value }))}
                   className="rounded border border-[#D9CDB8] bg-transparent text-xs">
                   {recipeUnits(ingredient.baseUnit).map((unit) => <option key={unit} value={unit}>{unit}</option>)}
                 </select>
-              ) : ingredient.baseUnit}</span></span><input type="number" min="0" step="0.001" aria-label={`${ingredient.name} quantity per menu unit`} value={draftRecipe[ingredient.id] ?? ""} onChange={(event) => setDraftRecipe((current) => ({ ...current, [ingredient.id]: event.target.value }))} placeholder="Not used" className="min-h-9 rounded-lg border border-[#D9CDB8] bg-white px-2 text-sm dark:border-[#43352A] dark:bg-[#1D1712]" /></div>)}</div>
-              <div className="mt-4 flex items-center justify-between gap-3"><span className="text-xs text-[#78695B]">Blank quantities are removed from the recipe.</span><Button disabled={!online || isBusy || recipeQuery.isLoading} onClick={() => { setError(""); recipeMutation.mutate(); }}>Save recipe</Button></div>
+              ) : ingredient.baseUnit}</span></span><input type="number" min="0" step="0.001" aria-label={`${ingredient.name} quantity per menu unit`} value={draftRecipe[ingredient.id] ?? ""} onChange={(event) => setDraftRecipe((current) => ({ ...current, [ingredient.id]: event.target.value }))} placeholder="Not used" className="min-w-0 min-h-9 rounded-lg border border-[#D9CDB8] bg-white px-2 text-sm dark:border-[#43352A] dark:bg-[#1D1712]" /></div>)}</div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-[#78695B]">Blank quantities are removed from the recipe.</span><Button disabled={!online || isBusy || recipeQuery.isLoading} onClick={() => { setError(""); recipeMutation.mutate(); }}>Save recipe</Button></div>
             </>}
           </div>
         </section>
