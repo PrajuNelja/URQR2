@@ -103,6 +103,7 @@ export function LiveBillingReceipt({
     time,
     paymentMethod,
     paymentStatus: "Paid",
+    settledBy: resolvedSettledBy,
     items: items.map((item) => ({
       name: item.name,
       quantity: item.quantity,

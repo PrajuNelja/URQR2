@@ -5,9 +5,11 @@ import { PosIcon } from "../../../../components/Icons/PosIcon";
 import { IconButton } from "../../../../components/Buttons/IconButton";
 
 import {
+  buildReceiptBarcodePayload,
   formatReceiptOrderNumberToken,
   formatReceiptOrderType,
 } from "../../../../components/PopupModal/receiptBarcode";
+import { ReceiptBarcode } from "../../../../components/PopupModal/ReceiptBarcodeSvg";
 import { Receipt } from "../../../../components/PopupModal/Receipt";
 import { printReceiptElement } from "../../../../components/PopupModal/printReceiptHtml";
 import { Button } from "../../../../components/Buttons/Button";
@@ -253,6 +255,11 @@ export function BillingReceiptModal({
                     {previewOrder.contactLine}
                   </p>
                 )}
+                {hotelGstin && (
+                  <p className="mt-1 text-xs font-semibold text-[#3B2A1E] dark:text-[#F5EEE0]">
+                    GSTIN: {hotelGstin}
+                  </p>
+                )}
               </header>
 
               {/* ORDER META INFO */}
@@ -351,10 +358,46 @@ export function BillingReceiptModal({
                 </div>
               </div>
 
-              {/* FOOTER NOTE */}
+              {/* FOOTER NOTE + FULL BILL QR */}
               <p className="mt-4 text-center text-xs italic text-[#82766D] dark:text-[#BFAEA0]">
                 ✦ Thank you for dining with us ✦
               </p>
+              <div className="mt-3 flex flex-col items-center">
+                <div className="inline-flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#D8C7B0] bg-white p-3">
+                  <ReceiptBarcode
+                    value={previewOrder.orderId || "PREVIEW"}
+                    orderId={previewOrder.orderId || "PREVIEW"}
+                    payload={buildReceiptBarcodePayload({
+                      hotelName: previewOrder.restaurantName,
+                      gstin: hotelGstin || undefined,
+                      billNumber: previewOrder.orderId || "PREVIEW",
+                      orderId: formatReceiptOrderNumberToken(previewOrder.orderId || "PREVIEW"),
+                      orderType: formatReceiptOrderType(
+                        previewOrder.orderTypeLabel,
+                        previewOrder.chairCode,
+                      ),
+                      date: previewOrder.date,
+                      time: previewOrder.time,
+                      paymentMethod: "PENDING",
+                      paymentStatus: "UNPAID PREVIEW",
+                      items: previewOrder.items.map((item) => ({
+                        name: item.name,
+                        quantity: item.quantity,
+                        unitPrice: item.price,
+                        lineTotal: item.price * item.quantity,
+                      })),
+                      subtotal: previewOrder.subtotal,
+                      cgst: +(previewOrder.tax / 2).toFixed(2),
+                      sgst: +(previewOrder.tax - +(previewOrder.tax / 2).toFixed(2)).toFixed(2),
+                      tax: previewOrder.tax,
+                      total: previewOrder.total,
+                    })}
+                  />
+                  <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[#7A6A5A]">
+                    Scan for full bill
+                  </span>
+                </div>
+              </div>
             </div>
 
             {/* CLEAN EMBEDDED DISMISS BUTTON */}

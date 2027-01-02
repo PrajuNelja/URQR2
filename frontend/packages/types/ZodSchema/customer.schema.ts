@@ -283,6 +283,9 @@ export const PublicOrderTrackingResponseSchema = z.object({
   loyaltyEnabled: z.boolean().optional(),
   whatsappReceiptsEnabled: z.boolean().optional(),
   loyaltyCustomerDetailsMode: z.string().nullable().optional(),
+  loyaltyEarnedPoints: z.number().int().nonnegative().nullable().optional(),
+  loyaltyWalletBalance: z.number().int().nonnegative().nullable().optional(),
+  customerName: z.string().nullable().optional(),
 });
 export type PublicOrderTrackingResponse = z.infer<
   typeof PublicOrderTrackingResponseSchema
