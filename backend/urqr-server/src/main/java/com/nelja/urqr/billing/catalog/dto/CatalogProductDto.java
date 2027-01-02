@@ -16,23 +16,34 @@ public record CatalogProductDto(
         String kitchenStation,
         String imageUrl,
         boolean vegetarian,
-        String dietaryType) {
+        String dietaryType,
+        String hsnSac,
+        String taxClassification,
+        String taxDataStatus) {
     public CatalogProductDto(String id, String categoryId, String name, BigDecimal price, boolean available,
             BigDecimal discountPercent, BigDecimal cgstRate, BigDecimal sgstRate, BigDecimal vatRate) {
-        this(id, categoryId, name, price, available, discountPercent, cgstRate, sgstRate, vatRate, "ALL", null, true, "ALL");
+        this(id, categoryId, name, price, available, discountPercent, cgstRate, sgstRate, vatRate,
+                "ALL", null, true, "ALL", null, "UNKNOWN", "MISSING");
     }
 
     public CatalogProductDto(String id, String categoryId, String name, BigDecimal price, boolean available,
             BigDecimal discountPercent, BigDecimal cgstRate, BigDecimal sgstRate, BigDecimal vatRate,
             String kitchenStation) {
         this(id, categoryId, name, price, available, discountPercent, cgstRate, sgstRate, vatRate,
-                kitchenStation, null, true, "ALL");
+                kitchenStation, null, true, "ALL", null, "UNKNOWN", "MISSING");
     }
 
     public CatalogProductDto(String id, String categoryId, String name, BigDecimal price, boolean available,
             BigDecimal discountPercent, BigDecimal cgstRate, BigDecimal sgstRate, BigDecimal vatRate,
             String kitchenStation, String imageUrl) {
         this(id, categoryId, name, price, available, discountPercent, cgstRate, sgstRate, vatRate,
-                kitchenStation, imageUrl, true, "ALL");
+                kitchenStation, imageUrl, true, "ALL", null, "UNKNOWN", "MISSING");
+    }
+
+    public CatalogProductDto(String id, String categoryId, String name, BigDecimal price, boolean available,
+            BigDecimal discountPercent, BigDecimal cgstRate, BigDecimal sgstRate, BigDecimal vatRate,
+            String kitchenStation, String imageUrl, boolean vegetarian, String dietaryType) {
+        this(id, categoryId, name, price, available, discountPercent, cgstRate, sgstRate, vatRate,
+                kitchenStation, imageUrl, vegetarian, dietaryType, null, "UNKNOWN", "MISSING");
     }
 }

@@ -2,17 +2,14 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart3, BadgeCheck, BellPlus, X } from "lucide-react";
 import {
-  HOTEL_MODULE_OPTIONS,
-  HOTEL_PACKAGE_CATALOG,
+  assignPlatformSaasPlan,
   confirmHotelRenewal,
   fetchPlatformHotelAnalytics,
-  fetchPlatformHotelPackage,
+  fetchPlatformSaasPlanAssignmentContext,
   formatAdminApiError,
+  listPlatformSaasPlans,
   listPlatformHotelMessages,
   sendPlatformMessage,
-  updatePlatformHotelPackage,
-  type HotelModuleCode,
-  type HotelPackageCode,
   type PlatformHotelSummary,
   type PlatformMessageCategory,
 } from "../../lib/adminApi";
@@ -44,6 +41,10 @@ function formatCurrency(amount: number, currencyCode: string): string {
   }
 }
 
+function formatSaasPrice(amountPaise: number | null): string {
+  return amountPaise == null ? "Not available" : formatCurrency(amountPaise / 100, "INR");
+}
+
 export function PlatformHotelInspectorModal({
   hotel,
   broadcastOnly = false,
@@ -56,7 +57,10 @@ export function PlatformHotelInspectorModal({
   const [category, setCategory] = useState<PlatformMessageCategory>("GENERAL");
   const [sendToAll, setSendToAll] = useState(broadcastOnly);
   const [renewBy, setRenewBy] = useState("");
-  const [customModules, setCustomModules] = useState<HotelModuleCode[] | null>(null);
+  const [selectedPlanCode, setSelectedPlanCode] = useState("");
+  const [billingInterval, setBillingInterval] = useState<"MONTHLY" | "ANNUAL">("MONTHLY");
+  const [selectedHotelIdsOverride, setSelectedHotelIdsOverride] = useState<string[] | null>(null);
+  const [selectedStationCodes, setSelectedStationCodes] = useState<Record<string, string[]>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   useAutoDismissNotice(feedback, () => setFeedback(null));
@@ -75,33 +79,141 @@ export function PlatformHotelInspectorModal({
     queryFn: () => listPlatformHotelMessages(hotelId),
   });
 
-  const packageQuery = useQuery({
-    queryKey: ["platform", "hotel-package", hotelId] as const,
+  const planAssignmentContextQuery = useQuery({
+    queryKey: ["platform", "saas-plan-assignment", hotelId] as const,
     enabled: Boolean(hotelId) && !broadcastOnly,
-    queryFn: () => fetchPlatformHotelPackage(hotelId),
+    queryFn: () => fetchPlatformSaasPlanAssignmentContext(hotelId),
   });
 
-  const packageMutation = useMutation({
-    mutationFn: ({
-      code,
-      enabledModules,
-    }: {
-      code: HotelPackageCode;
-      enabledModules?: HotelModuleCode[];
-    }) => updatePlatformHotelPackage(hotelId, code, enabledModules),
+  const saasPlansQuery = useQuery({
+    queryKey: ["platform", "saas-plans"],
+    enabled: Boolean(hotelId) && !broadcastOnly,
+    queryFn: listPlatformSaasPlans,
+  });
+
+  const allSaasPlans = saasPlansQuery.data ?? [];
+  const availableSaasPlans = allSaasPlans.filter((plan) => plan.published);
+  const assignmentContext = planAssignmentContextQuery.data;
+  const activeSaasPlan = availableSaasPlans.find((plan) => plan.planCode ===
+    (selectedPlanCode || assignmentContext?.subscription?.planCode)) ?? availableSaasPlans[0];
+  const currentSubscription = assignmentContext?.subscription;
+  const initialBillingInterval = !selectedPlanCode
+    && currentSubscription?.planCode === activeSaasPlan?.planCode
+    && currentSubscription?.billingInterval === "ANNUAL"
+    ? "ANNUAL"
+    : billingInterval;
+  const resolvedBillingInterval = initialBillingInterval === "ANNUAL" && activeSaasPlan?.annualPricePaise == null
+    ? "MONTHLY" : initialBillingInterval;
+  const includesKitchen = activeSaasPlan?.enabledModules.includes("KITCHEN_KDS") ?? false;
+  const eligibleHotels = (assignmentContext?.hotels ?? []).filter((groupHotel) => groupHotel.hotelStatus === "ACTIVE");
+  const initialSelectedHotelIds = (() => {
+    if (!activeSaasPlan || eligibleHotels.length === 0) return [];
+    const currentlyIncluded = eligibleHotels.filter((groupHotel) =>
+      groupHotel.includedInPlan && assignmentContext?.subscription?.planCode === activeSaasPlan.planCode,
+    );
+    const base = currentlyIncluded.length ? currentlyIncluded : eligibleHotels;
+    const targetFirst = [
+      ...base.filter((groupHotel) => groupHotel.hotelId === hotelId),
+      ...base.filter((groupHotel) => groupHotel.hotelId !== hotelId),
+    ];
+    return targetFirst.slice(0, activeSaasPlan.maxHotels ?? targetFirst.length).map((groupHotel) => groupHotel.hotelId);
+  })();
+  const selectedHotelIds = selectedHotelIdsOverride ?? initialSelectedHotelIds;
+  const selectedHotels = (assignmentContext?.hotels ?? []).filter((groupHotel) =>
+    selectedHotelIds.includes(groupHotel.hotelId),
+  );
+  const defaultStationCodes = (groupHotel: NonNullable<typeof assignmentContext>["hotels"][number]) => {
+    const currentSelection = assignmentContext?.subscription?.planCode === activeSaasPlan?.planCode
+      && groupHotel.includedInPlan
+      ? groupHotel.activeStationOptions.filter((station) => station.includedInPlan).map((station) => station.code)
+      : [];
+    const availableCodes = groupHotel.activeStationOptions.map((station) => station.code);
+    const baseCodes = currentSelection.length ? currentSelection : availableCodes;
+    return baseCodes.slice(0, activeSaasPlan?.maxActiveStationsPerHotel ?? baseCodes.length);
+  };
+  const stationSelectionProblems = selectedHotels.flatMap((groupHotel) => {
+    if (!includesKitchen) return [];
+    const selectedCodes = selectedStationCodes[groupHotel.hotelId] ?? defaultStationCodes(groupHotel);
+    const activeCodes = groupHotel.activeStationOptions.map((station) => station.code);
+    return [
+      ...(selectedCodes.length === 0 ? [`${groupHotel.hotelName} needs at least one selected kitchen station.`] : []),
+      ...(activeSaasPlan?.maxActiveStationsPerHotel != null
+        && selectedCodes.length > activeSaasPlan.maxActiveStationsPerHotel
+        ? [`${groupHotel.hotelName} exceeds the ${activeSaasPlan.maxActiveStationsPerHotel} station allowance.`] : []),
+      ...(selectedCodes.some((code) => !activeCodes.includes(code))
+        ? [`${groupHotel.hotelName} has an inactive station selected.`] : []),
+    ];
+  });
+  const planAssignmentMutation = useMutation({
+    mutationFn: () => {
+      if (!activeSaasPlan) throw new Error("Select a published SaaS plan first.");
+      if (!assignmentContext?.manualPlanActivationEnabled || !activeSaasPlan.manualPlanActivationEnabled) {
+        throw new Error("Manual SaaS plan assignment is disabled in this environment.");
+      }
+      if (assignmentContext.subscription?.providerSubscriptionId) {
+        throw new Error("This group has a paid Razorpay subscription. Manage plan changes through the billing workflow.");
+      }
+      if (assignmentContext.hasPendingActivationRequest) {
+        throw new Error("A SaaS plan activation request is already waiting for review.");
+      }
+      if (!selectedHotelIds.includes(hotelId)) throw new Error("Include the inspected hotel in this plan assignment.");
+      if (selectedHotelIds.length === 0) throw new Error("Select at least one active hotel.");
+      if (activeSaasPlan.maxHotels != null && selectedHotelIds.length > activeSaasPlan.maxHotels) {
+        throw new Error(`Select no more than ${activeSaasPlan.maxHotels} hotels for this plan.`);
+      }
+      if (stationSelectionProblems.length) throw new Error(stationSelectionProblems[0]);
+      const priceAvailable = resolvedBillingInterval === "MONTHLY"
+        ? activeSaasPlan.monthlyPricePaise != null : activeSaasPlan.annualPricePaise != null;
+      if (!priceAvailable) throw new Error(`The ${resolvedBillingInterval.toLowerCase()} interval is not priced for this plan.`);
+      return assignPlatformSaasPlan(hotelId, {
+        planCode: activeSaasPlan.planCode,
+        billingInterval: resolvedBillingInterval,
+        hotelSelections: selectedHotels.map((groupHotel) => ({
+          hotelId: groupHotel.hotelId,
+          stationCodes: includesKitchen
+            ? selectedStationCodes[groupHotel.hotelId] ?? defaultStationCodes(groupHotel)
+            : [],
+        })),
+      });
+    },
     onSuccess: (res) => {
       setErrorMsg(null);
-      setCustomModules(res.enabledModules as HotelModuleCode[]);
-      queryClient.setQueryData(["platform", "hotel-package", hotelId], res);
-      setFeedback(
-        `Package updated to ${res.packageName} (₹${res.packagePriceInr.toLocaleString("en-IN")}).`,
-      );
-      void queryClient.invalidateQueries({
-        queryKey: ["platform", "hotel-package", hotelId],
-      });
+      setSelectedPlanCode(res.planCode);
+      setBillingInterval(res.billingInterval === "ANNUAL" ? "ANNUAL" : "MONTHLY");
+      setFeedback(`${res.planName} assigned to ${res.selectedHotels.length} hotel${res.selectedHotels.length === 1 ? "" : "s"} in ${res.groupName}.`);
+      void queryClient.invalidateQueries({ queryKey: ["platform", "saas-plan-assignment", hotelId] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "platform", "saas-activation-requests"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "kitchen-stations"] });
     },
     onError: (err) => setErrorMsg(formatAdminApiError(err)),
   });
+
+  const toggleHotel = (groupHotelId: string, checked: boolean) => {
+    setSelectedHotelIdsOverride((previous) => {
+      const ids = previous ?? initialSelectedHotelIds;
+      return checked
+        ? ids.includes(groupHotelId) ? ids : [...ids, groupHotelId]
+        : ids.filter((id) => id !== groupHotelId);
+    });
+    if (checked) {
+      const groupHotel = assignmentContext?.hotels.find((item) => item.hotelId === groupHotelId);
+      if (groupHotel) setSelectedStationCodes((previous) => ({
+        ...previous,
+        [groupHotelId]: previous[groupHotelId] ?? defaultStationCodes(groupHotel),
+      }));
+    }
+  };
+
+  const toggleStation = (groupHotelId: string, stationCode: string, checked: boolean) => {
+    const groupHotel = assignmentContext?.hotels.find((item) => item.hotelId === groupHotelId);
+    const current = selectedStationCodes[groupHotelId] ?? (groupHotel ? defaultStationCodes(groupHotel) : []);
+    setSelectedStationCodes((previous) => ({
+      ...previous,
+      [groupHotelId]: checked
+        ? current.includes(stationCode) ? current : [...current, stationCode]
+        : current.filter((code) => code !== stationCode),
+    }));
+  };
 
   const sendMutation = useMutation({
     mutationFn: sendPlatformMessage,
@@ -201,110 +313,204 @@ export function PlatformHotelInspectorModal({
         </div>
 
         {!broadcastOnly && hotel && (
-          <section className="rounded-xl border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-4 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <section
+            data-testid="platform-hotel-saas-assignment"
+            className="rounded-xl border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-4 flex flex-col gap-3"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--urqr-text-secondary)]">
-                  Commercial Package Plan
+                  SaaS plan assignment
                 </h3>
                 <p className="text-[11px] text-[var(--urqr-text-muted)]">
-                  Active:{" "}
-                  <strong data-testid="platform-hotel-active-package">
-                    {packageQuery.data
-                      ? `${packageQuery.data.packageName} (₹${packageQuery.data.packagePriceInr.toLocaleString("en-IN")})`
-                      : "All-In-One Flagship Suite (₹49,999)"}
-                  </strong>
+                  Group: <strong>{assignmentContext?.groupName ?? (planAssignmentContextQuery.isLoading ? "Loading..." : "Unavailable")}</strong>
+                  {assignmentContext?.subscription && (
+                    <> · Active: <strong>{assignmentContext.subscription.planName} ({assignmentContext.subscription.status})</strong></>
+                  )}
+                </p>
+                <p className="mt-1 text-[11px] text-[var(--urqr-text-muted)]">
+                  Published plans from SaaS Plans are available here. Hotel and station selections apply to this whole group.
                 </p>
               </div>
-              <select
-                aria-label="Commercial Package Plan"
-                data-testid="platform-hotel-package-select"
-                value={
-                  (packageQuery.data?.packageCode as HotelPackageCode) ??
-                  "ALL_IN_ONE_FLAGSHIP"
-                }
-                disabled={packageMutation.isPending}
-                onChange={(e) => {
-                  const nextCode = e.target.value as HotelPackageCode;
-                  if (nextCode === "CUSTOM") {
-                    const initialMods =
-                      customModules ??
-                      ((packageQuery.data?.enabledModules as HotelModuleCode[] | undefined) ?? [
-                        "CUSTOMER_QR",
-                      ]);
-                    setCustomModules(initialMods);
-                    packageMutation.mutate({
-                      code: nextCode,
-                      enabledModules: initialMods,
-                    });
-                    return;
-                  }
-                  packageMutation.mutate({ code: nextCode });
-                }}
-                className="rounded-lg border border-[var(--urqr-border)] bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--urqr-text)]"
-              >
-                {HOTEL_PACKAGE_CATALOG.map((pkg) => (
-                  <option key={pkg.code} value={pkg.code}>
-                    {pkg.name} (₹{pkg.priceInr.toLocaleString("en-IN")})
-                  </option>
-                ))}
-              </select>
-            </div>
-            {(packageQuery.data?.packageCode === "CUSTOM") && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--urqr-border)]">
-                <div className="flex flex-wrap items-center gap-3">
-                  {HOTEL_MODULE_OPTIONS.map((mod) => {
-                    const activeMods =
-                      customModules ??
-                      ((packageQuery.data?.enabledModules as HotelModuleCode[] | undefined) ?? [
-                        "CUSTOMER_QR",
-                      ]);
-                    const checked = activeMods.includes(mod.code);
-                    return (
-                      <label
-                        key={mod.code}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--urqr-text)] cursor-pointer"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => {
-                            const next = checked
-                              ? activeMods.filter((m) => m !== mod.code)
-                              : [...activeMods, mod.code];
-                            if (next.length === 0) return;
-                            setCustomModules(next);
-                          }}
-                          className="rounded border-[var(--urqr-border)]"
-                        />
-                        {mod.label}
-                      </label>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  disabled={packageMutation.isPending}
-                  onClick={() => {
-                    const mods =
-                      customModules ??
-                      ((packageQuery.data?.enabledModules as HotelModuleCode[] | undefined) ?? [
-                        "CUSTOMER_QR",
-                      ]);
-                    packageMutation.mutate({
-                      code: "CUSTOM",
-                      enabledModules: mods,
-                    });
-                  }}
-                  className="rounded-lg bg-[var(--urqr-accent)] text-white px-3 py-1 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
-                >
-                  Apply Custom Modules
-                </button>
+              <div className="flex flex-wrap gap-2">
+                <label className="flex flex-col gap-1 text-[10px] font-semibold text-[var(--urqr-text-secondary)]">
+                  SaaS plan
+                  <select
+                    aria-label="SaaS plan"
+                    data-testid="platform-hotel-saas-plan-select"
+                    value={activeSaasPlan?.planCode ?? ""}
+                    disabled={saasPlansQuery.isLoading || allSaasPlans.length === 0}
+                    onChange={(event) => {
+                      setSelectedPlanCode(event.target.value);
+                      setBillingInterval("MONTHLY");
+                      setSelectedHotelIdsOverride(null);
+                      setSelectedStationCodes({});
+                    }}
+                    className="min-w-56 rounded-lg border border-[var(--urqr-border)] bg-white px-2.5 py-2 text-xs font-semibold text-[var(--urqr-text)]"
+                  >
+                    {allSaasPlans.length === 0 && <option value="">No SaaS plans have been created</option>}
+                    {allSaasPlans.length > 0 && !activeSaasPlan && <option value="">Select a published plan</option>}
+                    {allSaasPlans.map((plan) => (
+                      <option key={plan.planCode} value={plan.planCode} disabled={!plan.published}>
+                        {plan.displayName} · {formatSaasPrice(plan.monthlyPricePaise)}/month{plan.published ? "" : " (Draft · publish to assign)"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1 text-[10px] font-semibold text-[var(--urqr-text-secondary)]">
+                  Billing interval
+                  <select
+                    aria-label="SaaS billing interval"
+                    data-testid="platform-hotel-saas-interval-select"
+                    value={resolvedBillingInterval}
+                    disabled={!activeSaasPlan || planAssignmentMutation.isPending}
+                    onChange={(event) => setBillingInterval(event.target.value as "MONTHLY" | "ANNUAL")}
+                    className="min-w-28 rounded-lg border border-[var(--urqr-border)] bg-white px-2.5 py-2 text-xs font-semibold text-[var(--urqr-text)]"
+                  >
+                    <option value="MONTHLY">Monthly · {formatSaasPrice(activeSaasPlan?.monthlyPricePaise ?? null)}</option>
+                    {activeSaasPlan?.annualPricePaise != null && (
+                      <option value="ANNUAL">Annual · {formatSaasPrice(activeSaasPlan.annualPricePaise)}</option>
+                    )}
+                  </select>
+                </label>
               </div>
+            </div>
+
+            {planAssignmentContextQuery.isLoading || saasPlansQuery.isLoading ? (
+              <p role="status" className="text-xs text-[var(--urqr-text-muted)]">Loading SaaS plans and group outlets...</p>
+            ) : planAssignmentContextQuery.isError || saasPlansQuery.isError ? (
+              <p role="alert" className="text-xs text-[var(--urqr-error)]">
+                {formatAdminApiError(planAssignmentContextQuery.error ?? saasPlansQuery.error, "Could not load SaaS assignment details.")}
+              </p>
+            ) : (
+              <>
+                {!activeSaasPlan && <p className="text-xs text-[var(--urqr-text-muted)]">Created draft plans are listed in the selector. Publish a plan before assigning it to a hotel group.</p>}
+                {activeSaasPlan && !activeSaasPlan.manualPlanActivationEnabled && (
+                  <p className="rounded-lg bg-[var(--urqr-warning-bg)] px-3 py-2 text-xs">
+                    This plan is not enabled for direct manual assignment. Enable manual activation in SaaS Plans or use its paid billing flow.
+                  </p>
+                )}
+                {assignmentContext && !assignmentContext.manualPlanActivationEnabled && (
+                  <p className="rounded-lg bg-[var(--urqr-warning-bg)] px-3 py-2 text-xs">
+                    Direct SaaS assignment is disabled in this environment.
+                  </p>
+                )}
+                {assignmentContext?.subscription?.providerSubscriptionId && (
+                  <p className="rounded-lg bg-[var(--urqr-warning-bg)] px-3 py-2 text-xs">
+                    This group has a paid Razorpay subscription. Manage plan changes through the billing workflow.
+                  </p>
+                )}
+                {assignmentContext?.hasPendingActivationRequest && (
+                  <p className="rounded-lg bg-[var(--urqr-warning-bg)] px-3 py-2 text-xs">
+                    A SaaS plan activation request for this group is waiting for review.
+                  </p>
+                )}
+                {assignmentContext && assignmentContext.groupStatus !== "ACTIVE" && (
+                  <p className="rounded-lg bg-[var(--urqr-warning-bg)] px-3 py-2 text-xs">
+                    This property group is {assignmentContext.groupStatus.toLowerCase()}; plan assignment is unavailable.
+                  </p>
+                )}
+
+                {activeSaasPlan && assignmentContext && (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--urqr-border)] pt-3 text-[11px]">
+                      <span>
+                        Plan limits: {activeSaasPlan.maxHotels == null ? "unlimited hotels" : `${activeSaasPlan.maxHotels} hotel${activeSaasPlan.maxHotels === 1 ? "" : "s"}`}
+                        {includesKitchen && ` · ${activeSaasPlan.maxActiveStationsPerHotel == null ? "unlimited" : activeSaasPlan.maxActiveStationsPerHotel} active kitchen stations per hotel`}
+                      </span>
+                      <span className="font-semibold">
+                        Selected {selectedHotelIds.length}{activeSaasPlan.maxHotels == null ? "" : ` / ${activeSaasPlan.maxHotels}`} hotels
+                      </span>
+                    </div>
+                    <div className="grid gap-2">
+                      {assignmentContext.hotels.map((groupHotel) => {
+                        const checked = selectedHotelIds.includes(groupHotel.hotelId);
+                        const selectedCodes = selectedStationCodes[groupHotel.hotelId] ?? defaultStationCodes(groupHotel);
+                        const atHotelLimit = activeSaasPlan.maxHotels != null
+                          && selectedHotelIds.length >= activeSaasPlan.maxHotels;
+                        return (
+                          <div key={groupHotel.hotelId} className="rounded-lg border border-[var(--urqr-border)] bg-white p-3">
+                            <label className={`flex items-start gap-2 text-xs ${groupHotel.hotelStatus === "ACTIVE" ? "cursor-pointer" : "opacity-60"}`}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={groupHotel.hotelStatus !== "ACTIVE" || groupHotel.hotelId === hotelId || (!checked && atHotelLimit)}
+                                onChange={(event) => toggleHotel(groupHotel.hotelId, event.target.checked)}
+                                className="mt-0.5 rounded border-[var(--urqr-border)]"
+                              />
+                              <span className="min-w-0 flex-1">
+                                <strong>{groupHotel.hotelName}</strong>
+                                <span className="ml-2 text-[var(--urqr-text-muted)]">{groupHotel.hotelId} · {groupHotel.hotelStatus}</span>
+                                {groupHotel.hotelId === hotelId && <span className="ml-2 text-[var(--urqr-primary)]">(inspected hotel)</span>}
+                              </span>
+                            </label>
+                            {checked && includesKitchen && (
+                              <div className="mt-2 border-t border-[var(--urqr-border)] pt-2">
+                                <p className="mb-1 text-[10px] font-semibold text-[var(--urqr-text-secondary)]">
+                                  Kitchen stations · {selectedCodes.length}{activeSaasPlan.maxActiveStationsPerHotel == null ? "" : ` / ${activeSaasPlan.maxActiveStationsPerHotel}`}
+                                </p>
+                                {groupHotel.activeStationOptions.length === 0 ? (
+                                  <p className="text-[11px] text-[var(--urqr-error)]">No active kitchen stations are configured for this hotel.</p>
+                                ) : (
+                                  <div className="flex flex-wrap gap-x-3 gap-y-1">
+                                    {groupHotel.activeStationOptions.map((station) => {
+                                      const stationChecked = selectedCodes.includes(station.code);
+                                      const atStationLimit = activeSaasPlan.maxActiveStationsPerHotel != null
+                                        && selectedCodes.length >= activeSaasPlan.maxActiveStationsPerHotel;
+                                      return (
+                                        <label key={station.code} className="inline-flex items-center gap-1.5 text-[11px]">
+                                          <input
+                                            type="checkbox"
+                                            checked={stationChecked}
+                                            disabled={!stationChecked && atStationLimit}
+                                            onChange={(event) => toggleStation(groupHotel.hotelId, station.code, event.target.checked)}
+                                            className="rounded border-[var(--urqr-border)]"
+                                          />
+                                          {station.label}
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {stationSelectionProblems.map((problem) => (
+                      <p key={problem} role="alert" className="text-xs font-semibold text-[var(--urqr-error)]">{problem}</p>
+                    ))}
+                    <button
+                      type="button"
+                      data-testid="platform-hotel-assign-saas-plan"
+                      disabled={
+                        planAssignmentMutation.isPending
+                        || !assignmentContext.manualPlanActivationEnabled
+                        || !activeSaasPlan.manualPlanActivationEnabled
+                        || Boolean(assignmentContext.subscription?.providerSubscriptionId)
+                        || assignmentContext.hasPendingActivationRequest
+                        || assignmentContext.groupStatus !== "ACTIVE"
+                        || !selectedHotelIds.includes(hotelId)
+                        || selectedHotelIds.length === 0
+                        || stationSelectionProblems.length > 0
+                        || (resolvedBillingInterval === "MONTHLY" ? activeSaasPlan.monthlyPricePaise == null : activeSaasPlan.annualPricePaise == null)
+                      }
+                      onClick={() => {
+                        setErrorMsg(null);
+                        setFeedback(null);
+                        planAssignmentMutation.mutate();
+                      }}
+                      className="self-start rounded-lg bg-[var(--urqr-accent)] px-3 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {planAssignmentMutation.isPending ? "Assigning SaaS plan..." : "Apply plan to selected hotels"}
+                    </button>
+                  </>
+                )}
+              </>
             )}
           </section>
         )}
-
         {!broadcastOnly && hotel && (
           <section className="rounded-xl border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">

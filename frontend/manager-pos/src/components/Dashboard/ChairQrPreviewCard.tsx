@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Check, Copy, ExternalLink, Printer, QrCode } from "lucide-react";
+import { Printer, QrCode } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 
 import { Button } from "../Buttons/Button";
@@ -10,8 +10,7 @@ const DEFAULT_BRIDGE_WS_URL =
   import.meta.env.VITE_BRIDGE_WS_URL || "ws://localhost:9101/ws";
 
 async function sendChairQrToBridge(payload: {
-  scheme: string;
-  host: string;
+  qrUrl: string;
   hotelCode: string;
   tableCode: string;
   hotelName: string;
@@ -112,7 +111,6 @@ export function ChairQrPreviewCard({
   onFeedback,
 }: ChairQrPreviewCardProps) {
   const { hotelName } = useHotelProfile();
-  const [copied, setCopied] = useState(false);
   const [printing, setPrinting] = useState(false);
   const qrCardPrintRef = useRef<HTMLDivElement | null>(null);
 
@@ -138,7 +136,7 @@ export function ChairQrPreviewCard({
     .hotel { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #8B5E3C; margin: 0 0 6px; }
     .chair { font-size: 22px; font-weight: 800; color: #3B2A1E; margin: 0 0 14px; }
     .qr-box { display: inline-flex; padding: 12px; background: #fff; border: 1px solid #E4D8C3; border-radius: 12px; }
-    .url { margin: 12px 0 0; font-size: 9.5px; font-family: ui-monospace, monospace; color: #5C3D26; word-break: break-all; }
+    .fold-guide { margin-top: 14px; font-size: 9px; color: #5C3D26; }
   </style>
 </head>
 <body>
@@ -146,7 +144,7 @@ export function ChairQrPreviewCard({
     ${hotelName ? `<p class="hotel">${esc(hotelName)}</p>` : ""}
     <p class="chair">Chair ${esc(chairCode)}</p>
     <div class="qr-box">${qrMarkup}</div>
-    <p class="url">${esc(absoluteQrUrl)}</p>
+    <p class="fold-guide">Print at actual size (100%).</p>
   </div>
 </body>
 </html>`);
@@ -158,32 +156,11 @@ export function ChairQrPreviewCard({
     return true;
   };
 
-  const handleCopy = async () => {
-    if (!absoluteQrUrl) return;
-    try {
-      await navigator.clipboard.writeText(absoluteQrUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      onFeedback({ kind: "error", text: "Unable to copy QR link." });
-    }
-  };
-
   const handlePrint = async () => {
     if (!chairCode || !absoluteQrUrl) return;
     setPrinting(true);
-    let scheme = "http";
-    let host = "localhost:5174";
-    try {
-      const parsed = new URL(absoluteQrUrl);
-      scheme = parsed.protocol.replace(":", "") || "http";
-      host = parsed.host || host;
-    } catch {
-      // Fallback to default customer origin
-    }
     const result = await sendChairQrToBridge({
-      scheme,
-      host,
+      qrUrl: absoluteQrUrl,
       hotelCode,
       tableCode: chairCode,
       hotelName: hotelName || "",
@@ -236,6 +213,7 @@ export function ChairQrPreviewCard({
                 value={absoluteQrUrl}
                 size={176}
                 level="M"
+                marginSize={4}
                 fgColor="#3B2A1E"
                 bgColor="#FFFFFF"
                 role="img"
@@ -244,39 +222,7 @@ export function ChairQrPreviewCard({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 rounded-lg border border-[#E4D8C3] bg-[#FAF3E6] px-2.5 py-2">
-            <span className="flex-1 min-w-0 truncate text-[11px] font-mono text-[#3B2A1E]">
-              {absoluteQrUrl}
-            </span>
-            <a
-              href={absoluteQrUrl}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`Open QR URL for ${chairCode}`}
-              className="text-[#5C3D26] hover:text-[#3B2A1E] shrink-0"
-            >
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-            </a>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void handleCopy()}
-              leftIcon={
-                copied ? (
-                  <Check size={14} className="text-[#2F6B3B]" aria-hidden="true" />
-                ) : (
-                  <Copy size={14} aria-hidden="true" />
-                )
-              }
-              className="!h-[42px] !rounded-lg !bg-[#FFFDF8] !border-[#D5C5AA] hover:!bg-[#FAF3E6] !text-[#3B2A1E] !text-[13.5px] !font-semibold"
-            >
-              {copied ? "Copied" : "Copy Link"}
-            </Button>
-
+          <div className="grid grid-cols-1 gap-2.5">
             <Button
               type="button"
               variant="primary"

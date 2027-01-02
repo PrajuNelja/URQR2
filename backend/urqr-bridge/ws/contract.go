@@ -188,7 +188,8 @@ type StatusEvent struct {
 	Status    string `json:"status"` // "PRINTER_READY", "PAPER_OUT", "PRINTER_OFFLINE"
 	Message   string `json:"message,omitempty"`
 	Timestamp int64  `json:"timestamp"`
-	PendingJobs int  `json:"pendingJobs,omitempty"`
+	PendingJobs             int   `json:"pendingJobs"`
+	OldestPendingAgeSeconds int64 `json:"oldestPendingAgeSeconds"`
 }
 
 // NewStatusEvent constructs a StatusEvent with current unix timestamp.
@@ -228,8 +229,20 @@ func DeserializeTableQRRequest(data []byte) (*TableQRPrintRequest, error) {
 	if req.HotelName == "" {
 		return nil, errors.New("missing hotelName in table_qr request")
 	}
-	if _, err := printer.BuildTableQRURLWithOptions(req.Scheme, req.Host, req.HotelCode, req.TableCode, req.QRToken); err != nil {
-		return nil, err
+	if req.TableCode == "" {
+		return nil, errors.New("missing tableCode in table_qr request")
+	}
+	if req.QRURL != "" {
+		if err := printer.ValidateSignedTableQRURL(req.QRURL); err != nil {
+			return nil, err
+		}
+	} else {
+		if req.QRToken == "" {
+			return nil, errors.New("missing signed qrUrl or qrToken in table_qr request")
+		}
+		if _, err := printer.BuildTableQRURLWithOptions(req.Scheme, req.Host, req.HotelCode, req.TableCode, req.QRToken); err != nil {
+			return nil, err
+		}
 	}
 	return &req, nil
 }

@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -37,10 +38,37 @@ public class PlatformSaasPlanController {
     @Operation(summary = "List configured SaaS plans, including unpublished drafts")
     public List<SaasSubscriptionService.PlanView> plans() { return billing.platformPlans(); }
 
+    @GetMapping("/{planCode}/impacts")
+    @Operation(summary = "List hotels newly over quota after the latest published plan edit")
+    public List<SaasSubscriptionService.PlanLimitImpactView> planImpacts(@PathVariable String planCode) {
+        return billing.newlyOverLimitHotels(planCode);
+    }
+
     @GetMapping("/activation-requests")
     @Operation(summary = "List pending no-Razorpay plan activation requests")
     public List<SaasSubscriptionService.PlanActivationRequestView> activationRequests() {
         return billing.pendingPlanActivationRequests();
+    }
+
+    @GetMapping("/webhook-events/failed")
+    @Operation(summary = "List failed Razorpay webhook events for platform administrators")
+    public List<SaasSubscriptionService.FailedWebhookEventView> failedWebhookEvents() {
+        return billing.failedWebhookEvents();
+    }
+
+    @GetMapping("/hotels/{hotelId}/assignment-context")
+    @Operation(summary = "Read a hotel's group, subscription, hotels, and active kitchen stations for SaaS plan assignment")
+    public SaasSubscriptionService.PlatformPlanAssignmentContext assignmentContext(@PathVariable String hotelId) {
+        return billing.platformPlanAssignmentContext(hotelId);
+    }
+
+    @PutMapping("/hotels/{hotelId}/assignment")
+    @Operation(summary = "Assign a published manual SaaS plan to the inspected hotel's group and selected outlets")
+    public SaasSubscriptionService.PlanActivationRequestView assignPlan(@PathVariable String hotelId,
+            @Valid @RequestBody PlatformPlanAssignmentRequest request, @AuthenticationPrincipal Jwt jwt) {
+        return billing.assignPlanByPlatform(hotelId, tenant.userId(jwt),
+                new SaasSubscriptionService.PlanActivationRequestSubmission(request.planCode(),
+                        request.billingInterval(), request.hotelSelections()));
     }
 
     @PutMapping("/activation-requests/{requestId}/approve")
@@ -82,5 +110,7 @@ public class PlatformSaasPlanController {
 
     public record HotelQuotaRequest(BigDecimal chairQuotaMultiplier) { }
     public record HotelQuotaView(String hotelId, BigDecimal chairQuotaMultiplier) { }
+    public record PlatformPlanAssignmentRequest(@NotBlank String planCode, @NotBlank String billingInterval,
+            @NotNull List<SaasSubscriptionService.PlanHotelSelectionRequest> hotelSelections) { }
     public record PlanActivationRejectionRequest(@NotBlank String note) { }
 }

@@ -193,12 +193,7 @@ func (s *Server) Stop(ctx context.Context) error {
 
 // BroadcastStatus publishes a printer status event to all connected WebSocket clients.
 func (s *Server) BroadcastStatus(status, message string) {
-	event := NewStatusEvent(status, message)
-	if s.spool != nil {
-		if count, err := s.spool.Count(); err == nil {
-			event.PendingJobs = count
-		}
-	}
+	event := s.statusEvent(status, message)
 	data, err := json.Marshal(event)
 
 	s.clientMu.Lock()
@@ -255,14 +250,37 @@ func (s *Server) Snapshot() BridgeSnapshot {
 		}
 	}
 	return BridgeSnapshot{Status: state, PrinterConnected: connected, PendingJobs: pending,
-		ActiveClients: activeClients}
+		OldestPendingAgeSeconds: s.oldestPendingAgeSeconds(), ActiveClients: activeClients}
 }
 
 type BridgeSnapshot struct {
-	Status           string `json:"status"`
-	PrinterConnected bool   `json:"printerConnected"`
-	PendingJobs      int    `json:"pendingJobs"`
-	ActiveClients    int    `json:"activeClients"`
+	Status                   string `json:"status"`
+	PrinterConnected         bool   `json:"printerConnected"`
+	PendingJobs              int    `json:"pendingJobs"`
+	OldestPendingAgeSeconds  int64  `json:"oldestPendingAgeSeconds"`
+	ActiveClients            int    `json:"activeClients"`
+}
+
+func (s *Server) statusEvent(status, message string) StatusEvent {
+	event := NewStatusEvent(status, message)
+	if s.spool != nil {
+		if count, err := s.spool.Count(); err == nil {
+			event.PendingJobs = count
+		}
+		event.OldestPendingAgeSeconds = s.oldestPendingAgeSeconds()
+	}
+	return event
+}
+
+func (s *Server) oldestPendingAgeSeconds() int64 {
+	if s.spool == nil {
+		return 0
+	}
+	age, err := s.spool.OldestAgeSeconds()
+	if err != nil {
+		return 0
+	}
+	return age
 }
 
 func (s *Server) Ready() bool {
@@ -374,7 +392,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Send initial status event before any BroadcastStatus can write to this conn
 	_ = conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
-	_ = conn.WriteJSON(NewStatusEvent(initialStatus, "Connected to URQR Bridge"))
+	_ = conn.WriteJSON(s.statusEvent(initialStatus, "Connected to URQR Bridge"))
 	writeMu.Unlock()
 
 	go s.readLoop(conn)
@@ -423,11 +441,10 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, message []byte) {
 			s.clientMu.Lock()
 			status := s.lastState
 			s.clientMu.Unlock()
-			_ = s.writeJSON(conn, map[string]any{
-				"event":     "pong",
-				"timestamp": time.Now().UnixMilli(),
-				"status":    status,
-			})
+			event := s.statusEvent(status, "")
+			event.Event = "pong"
+			event.Timestamp = time.Now().UnixMilli()
+			_ = s.writeJSON(conn, event)
 			return
 		}
 		if probe.Action == "table_qr" {

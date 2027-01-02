@@ -130,11 +130,12 @@ export function ChainAnalyticsPage() {
                 <Metric label="Open chair sessions · oldest" value={`${outlet.openChairSessions} open · ${turnDuration(outlet.oldestOpenChairSessionSeconds)}`} />
               </div>
               <div className="grid gap-5 border-t border-(--urqr-border) p-4 sm:grid-cols-2 sm:p-5">
-                <DetailList title="Top dishes · before tax">
-                  <li className="py-2 text-xs text-(--urqr-text-muted)">Item revenue is estimated from order-level refunds when an item-specific refund is unavailable.</li>
-                  {outlet.topItems.length ? outlet.topItems.map((item) => <li key={item.key} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="min-w-0"><span className="block truncate font-semibold">{item.itemName}</span><span className="text-xs text-(--urqr-text-muted)">{item.quantity} sold · tax {money(item.taxTotal, outlet.currencyCode)}</span></span><span className="shrink-0 font-mono text-xs font-bold">{money(item.salesExTax, outlet.currencyCode)}</span></li>) : <li className="py-2 text-sm text-(--urqr-text-muted)">No paid dish sales in this range.</li>}
+                <DetailList title="Top dishes · item total incl. tax">
+                  <li className="py-2 text-xs text-(--urqr-text-muted)">Ranked by before-tax sales. The amount at right includes listed item tax. Refund allocations and order-level charges can make dish totals differ from paid tenders.</li>
+                  {outlet.topItems.length ? outlet.topItems.map((item) => <li key={item.key} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="min-w-0"><span className="block truncate font-semibold">{item.itemName}</span><span className="text-xs text-(--urqr-text-muted)">{item.quantity} sold · {money(item.salesExTax, outlet.currencyCode)} before tax · tax {money(item.taxTotal, outlet.currencyCode)}</span></span><span className="shrink-0 text-right"><span className="block font-mono text-xs font-bold">{money(item.salesExTax + item.taxTotal, outlet.currencyCode)}</span><span className="block text-[10px] text-(--urqr-text-muted)">incl. tax</span></span></li>) : <li className="py-2 text-sm text-(--urqr-text-muted)">No paid dish sales in this range.</li>}
                 </DetailList>
-                <DetailList title="Tender mix">
+                <DetailList title="Tender mix · paid amount incl. tax">
+                  <li className="py-2 text-xs text-(--urqr-text-muted)">Cash and UPI amounts are settled payment totals, including tax.</li>
                   {outlet.tenders.length ? outlet.tenders.map((tender) => <li key={tender.method} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="font-semibold">{tender.method.replaceAll("_", " ")} <span className="text-xs font-normal text-(--urqr-text-muted)">{tender.orderCount} orders</span></span><span className="font-mono text-xs font-bold">{money(tender.amount, outlet.currencyCode)}</span></li>) : <li className="py-2 text-sm text-(--urqr-text-muted)">No completed payments in this range.</li>}
                 </DetailList>
               </div>
@@ -161,13 +162,13 @@ export function ChainAnalyticsPage() {
           ))}
           {report.data.chainTopItems?.length ? (
             <section aria-label="Top dishes across outlets" className="rounded-2xl border border-(--urqr-border) bg-(--urqr-surface) p-4 sm:p-5">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-(--urqr-text-secondary)">Top dishes across outlets · before tax</h2>
-              <p className="mt-1 text-xs text-(--urqr-text-muted)">Ranked by ex-tax sales within each currency. Linked canonical SKUs combine across branches; unmapped names stay outlet-specific.</p>
+              <h2 className="text-sm font-bold uppercase tracking-wider text-(--urqr-text-secondary)">Top dishes across outlets · item total incl. tax</h2>
+              <p className="mt-1 text-xs text-(--urqr-text-muted)">Ranked by before-tax sales within each currency. The amount shown includes listed tax. Linked canonical SKUs combine across branches; unmapped names stay outlet-specific.</p>
               <ol className="mt-3 grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
                 {report.data.chainTopItems.map((item, index) => (
                   <li key={`${item.currencyCode}-${item.key}`} className="flex items-center justify-between gap-3 border-t border-(--urqr-border) py-3 text-sm">
-                    <span className="min-w-0"><span className="block truncate font-semibold">{index + 1}. {item.itemName}</span><span className="text-xs text-(--urqr-text-muted)">{item.quantity} sold · {item.outletCount} outlets · tax {money(item.taxTotal, item.currencyCode)}</span></span>
-                    <span className="shrink-0 font-mono text-xs font-bold">{money(item.salesExTax, item.currencyCode)}</span>
+                  <span className="min-w-0"><span className="block truncate font-semibold">{index + 1}. {item.itemName}</span><span className="text-xs text-(--urqr-text-muted)">{item.quantity} sold · {item.outletCount} outlets · {money(item.salesExTax, item.currencyCode)} before tax · tax {money(item.taxTotal, item.currencyCode)}</span></span>
+                  <span className="shrink-0 text-right"><span className="block font-mono text-xs font-bold">{money(item.salesExTax + item.taxTotal, item.currencyCode)}</span><span className="block text-[10px] text-(--urqr-text-muted)">incl. tax</span></span>
                   </li>
                 ))}
               </ol>

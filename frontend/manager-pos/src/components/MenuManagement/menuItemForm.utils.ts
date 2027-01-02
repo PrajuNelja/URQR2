@@ -4,6 +4,7 @@ import { parseINRToPaise } from "../../lib/money";
 export const ALLOWED_GST_RATES = [0, 5, 12, 18] as const;
 export type AllowedGstRate = (typeof ALLOWED_GST_RATES)[number];
 export type ItemDietaryType = "ALL" | "VEG" | "NON_VEG";
+export type ItemTaxClassification = "GST" | "VAT" | "EXEMPT" | "UNKNOWN";
 
 export interface ItemFormCategory extends Partial<Category> {
   id?: string;
@@ -34,6 +35,9 @@ export interface ItemFormInitialValues {
   dietaryType?: ItemDietaryType;
   kitchenStation?: string;
   canonicalSku?: string;
+  hsnSac?: string | null;
+  taxClassification?: ItemTaxClassification;
+  taxDataStatus?: "RECORDED" | "MISSING";
   available?: boolean;
   discountPercent?: number;
   imageUrl?: string;
@@ -57,6 +61,9 @@ export interface ItemFormSubmitPayload {
   dietaryType?: ItemDietaryType;
   kitchenStation?: string;
   canonicalSku?: string;
+  hsnSac?: string;
+  taxClassification: ItemTaxClassification;
+  taxDataStatus: "RECORDED" | "MISSING";
   available: boolean;
   discountPercent: number;
   imageUrl?: string;

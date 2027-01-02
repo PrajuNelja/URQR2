@@ -15,13 +15,19 @@ import com.nelja.urqr.billing.payment.PaymentMethod;
 import com.nelja.urqr.billing.payment.PaymentRepository;
 import com.nelja.urqr.billing.receipt.Receipt;
 import com.nelja.urqr.billing.receipt.ReceiptRepository;
+import com.nelja.urqr.billing.receipt.TaxCreditNote;
+import com.nelja.urqr.billing.receipt.TaxCreditNoteRepository;
+import com.nelja.urqr.billing.receipt.TaxDocumentDates;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -61,6 +67,8 @@ public class PosOrderService {
     private final BusinessIdGenerator ids;
     private final WaiterChairAssignmentGuard waiterAssignments;
     private final SaasCapacityGuard saasCapacity;
+    private final TaxCreditNoteRepository creditNotes;
+    private final Clock clock;
     private final OrderCalculationEngine calculation = new OrderCalculationEngine();
     private static final SecureRandom STAFF_LOCK_RANDOM = new SecureRandom();
 
@@ -69,7 +77,16 @@ public class PosOrderService {
             HotelRepository hotels, AuditService audit, OutboxWriter outbox, JdbcTemplate jdbc,
             BusinessIdGenerator ids) {
         this(orders, lines, menu, categories, payments, receipts, hotels, audit, outbox, jdbc, ids,
-                new WaiterChairAssignmentGuard(jdbc), null);
+                new WaiterChairAssignmentGuard(jdbc), null, null, Clock.systemUTC());
+    }
+
+    public PosOrderService(OrderRepository orders, OrderItemRepository lines, MenuItemRepository menu,
+            MenuCategoryRepository categories, PaymentRepository payments, ReceiptRepository receipts,
+            HotelRepository hotels, AuditService audit, OutboxWriter outbox, JdbcTemplate jdbc,
+            BusinessIdGenerator ids, WaiterChairAssignmentGuard waiterAssignments,
+            SaasCapacityGuard saasCapacity) {
+        this(orders, lines, menu, categories, payments, receipts, hotels, audit, outbox, jdbc, ids,
+                waiterAssignments, saasCapacity, null, Clock.systemUTC());
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -77,7 +94,7 @@ public class PosOrderService {
             MenuCategoryRepository categories, PaymentRepository payments, ReceiptRepository receipts,
             HotelRepository hotels, AuditService audit, OutboxWriter outbox, JdbcTemplate jdbc,
             BusinessIdGenerator ids, WaiterChairAssignmentGuard waiterAssignments,
-            SaasCapacityGuard saasCapacity) {
+            SaasCapacityGuard saasCapacity, TaxCreditNoteRepository creditNotes, Clock clock) {
         this.orders = orders;
         this.lines = lines;
         this.menu = menu;
@@ -91,6 +108,8 @@ public class PosOrderService {
         this.ids = ids;
         this.waiterAssignments = waiterAssignments;
         this.saasCapacity = saasCapacity;
+        this.creditNotes = creditNotes;
+        this.clock = clock;
     }
 
     /** Compatibility constructor for focused service tests. */
@@ -99,7 +118,7 @@ public class PosOrderService {
             HotelRepository hotels, AuditService audit, OutboxWriter outbox, JdbcTemplate jdbc,
             BusinessIdGenerator ids, WaiterChairAssignmentGuard waiterAssignments) {
         this(orders, lines, menu, categories, payments, receipts, hotels, audit, outbox, jdbc, ids,
-                waiterAssignments, null);
+                waiterAssignments, null, null, Clock.systemUTC());
     }
 
     /** Order, lines, any initial payments, audit, and outbox row commit as one unit. */
@@ -121,6 +140,13 @@ public class PosOrderService {
     @CacheEvict(cacheNames = "dailySales", allEntries = true)
     public OrderView create(String hotelId, String userId, List<LineInput> inputs, List<PaymentInput> initialPayments,
             String tableCode, String orderType, String chairCode, String callerRole) {
+        return create(hotelId, userId, inputs, initialPayments, tableCode, orderType, chairCode, callerRole, null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @CacheEvict(cacheNames = "dailySales", allEntries = true)
+    public OrderView create(String hotelId, String userId, List<LineInput> inputs, List<PaymentInput> initialPayments,
+            String tableCode, String orderType, String chairCode, String callerRole, String requestedPlaceOfSupply) {
         validateLines(inputs);
         String normalizedTableCode = normalizeTableCode(tableCode);
         String normalizedChairCode = normalizeChairCode(chairCode);
@@ -145,6 +171,12 @@ public class PosOrderService {
         }
         String orderId = ids.nextOrderId(hotelId);
         Order newOrder = new Order(orderId, hotelId, userId, "ORD-" + orderId);
+        Hotel issuingHotel = hotels.findByIdAndStatus(hotelId, "ACTIVE")
+                .orElseThrow(() -> missing("Hotel not found"));
+        String placeOfSupply = normalizeStateCode(requestedPlaceOfSupply, "placeOfSupplyStateCode");
+        if (placeOfSupply == null) placeOfSupply = issuingHotel.getStateCode();
+        newOrder.setTaxContext(placeOfSupply, issuingHotel.getStateCode(), issuingHotel.getLegalName(),
+                issuingHotel.getGstin(), issuingHotel.isTaxProfileComplete());
         if ("WAITER".equalsIgnoreCase(roleName(callerRole))) {
             newOrder.setOrderSource("WAITER");
         }
@@ -385,6 +417,63 @@ public class PosOrderService {
         return cancelInternal(hotelId, userId, id, reason, false, false, true);
     }
 
+    @Transactional
+    @CacheEvict(cacheNames = "dailySales", allEntries = true)
+    public RefundResult refund(String hotelId, String userId, String orderId, BigDecimal refundAmount,
+            String reason, boolean managerConfirmed) {
+        if (creditNotes == null) throw conflict("Tax credit note storage is unavailable");
+        if (!managerConfirmed) throw bad("Manager must confirm the refund before it is recorded");
+        if (reason == null || reason.isBlank() || reason.length() > 500) {
+            throw bad("Refund reason must contain 1 to 500 characters");
+        }
+        if (refundAmount == null || refundAmount.signum() <= 0 || refundAmount.scale() > 2) {
+            throw bad("Refund amount must be positive with at most two decimal places");
+        }
+
+        Order order = orders.findForUpdate(orderId, hotelId).orElseThrow(() -> missing("Order not found"));
+        if (order.getPaymentStatus() != PaymentStatus.PAID
+                || (order.getStatus() != OrderStatus.COMPLETED && order.getStatus() != OrderStatus.OPEN)) {
+            throw conflict("Only paid orders can be refunded");
+        }
+        List<Payment> orderPayments = payments.findAllByHotelIdAndOrderIdOrderByCreatedAtAscIdAsc(hotelId, orderId);
+        if (orderPayments.isEmpty()) throw conflict("Order has no payment rows to refund");
+        if (orderPayments.stream().anyMatch(payment -> payment.getMethod() != PaymentMethod.CASH)) {
+            throw conflict("Online payments must be refunded through their payment gateway first");
+        }
+        BigDecimal remainingAmount = orderPayments.stream()
+                .map(payment -> payment.getAmount().subtract(payment.getRefundedAmount()))
+                .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+        if (refundAmount.compareTo(remainingAmount) > 0) {
+            throw conflict("Refund amount exceeds the remaining recorded payment");
+        }
+
+        Instant refundedAt = Instant.now(clock);
+        BigDecimal left = refundAmount;
+        for (Payment payment : orderPayments) {
+            if (left.signum() == 0) break;
+            BigDecimal available = payment.getAmount().subtract(payment.getRefundedAmount());
+            if (available.signum() == 0) continue;
+            BigDecimal allocation = available.min(left).setScale(2, RoundingMode.UNNECESSARY);
+            payment.refund(allocation, refundedAt);
+            jdbc.update("""
+                    INSERT INTO payment_refund
+                        (id, hotel_id, order_id, payment_id, amount, reason, refunded_by, refunded_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, UUID.randomUUID().toString(), hotelId, orderId, payment.getId(), allocation,
+                    reason.trim(), userId, Timestamp.from(refundedAt));
+            left = left.subtract(allocation);
+        }
+        if (left.signum() != 0) throw conflict("Refund allocation did not match the requested amount");
+        payments.saveAll(orderPayments);
+        order.recordRefund(refundAmount, userId, refundedAt);
+        orders.saveAndFlush(order);
+        TaxCreditNote note = createCreditNote(hotelId, order, userId, refundAmount, reason.trim(), refundedAt);
+        audit.record(hotelId, userId, "ORDER_REFUNDED", "Order", orderId, null,
+                note.getNoteNumber() + ":" + refundAmount.toPlainString());
+        return new RefundResult(orderId, note.getId(), note.getNoteNumber(), note.getCreditNoteKey(),
+                note.getCreditNoteDate(), refundAmount, order.getRefundedAmount(), order.getRefundStatus().name());
+    }
+
     private OrderView cancelInternal(String hotelId, String userId, String id, String reason,
             boolean refundConfirmed, boolean noRefund, boolean waiterCancellation) {
         if (refundConfirmed && noRefund) {
@@ -501,8 +590,18 @@ public class PosOrderService {
                 throw conflict("Order payment state does not match its payment records");
             }
             if (refundConfirmed) {
-                Instant refundedAt = Instant.now();
-                orderPayments.forEach(payment -> payment.markRefunded(refundedAt));
+                Instant refundedAt = Instant.now(clock);
+                for (Payment payment : orderPayments) {
+                    BigDecimal remaining = payment.getAmount().subtract(payment.getRefundedAmount());
+                    if (remaining.signum() == 0) continue;
+                    payment.refund(remaining, refundedAt);
+                    jdbc.update("""
+                            INSERT INTO payment_refund
+                                (id, hotel_id, order_id, payment_id, amount, reason, refunded_by, refunded_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            """, UUID.randomUUID().toString(), hotelId, id, payment.getId(), remaining,
+                            reason.trim(), userId, Timestamp.from(refundedAt));
+                }
                 payments.saveAll(orderPayments);
                 order.cancel(reason, recordedTotal, userId, refundedAt);
             } else if (noRefund) {
@@ -514,6 +613,17 @@ public class PosOrderService {
 
         orders.save(order);
         orders.flush();
+        if (order.getRefundedAmount().signum() > 0 && creditNotes != null) {
+            BigDecimal alreadyCredited = creditNotes.findAllByHotelIdAndOrderIdOrderByCreatedAtAscIdAsc(hotelId, id)
+                    .stream().map(TaxCreditNote::getRefundAmount)
+                    .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+            BigDecimal uncredited = order.getRefundedAmount().subtract(alreadyCredited);
+            if (uncredited.signum() > 0) {
+                Instant refundedAt = order.getRefundConfirmedAt() == null
+                        ? Instant.now(clock) : order.getRefundConfirmedAt();
+                createCreditNote(hotelId, order, userId, uncredited, reason.trim(), refundedAt);
+            }
+        }
         if (order.getChairId() != null) {
             Integer remainingActive = jdbc.queryForObject("""
                     SELECT COUNT(*) FROM pos_order
@@ -954,6 +1064,9 @@ public class PosOrderService {
         List<PendingOrderItemAddon> pendingAddons = new ArrayList<>();
         for (LineInput input : inputs) {
             MenuItem item = items.get(input.menuItemId());
+            if (saasCapacity != null) {
+                saasCapacity.assertCanUseKitchenStation(hotelId, item.getKitchenStation());
+            }
             List<ResolvedAddon> selectedAddons = resolveAddons(hotelId, item.getId(), input.addonIds());
             BigDecimal addonUnitDelta = selectedAddons.stream()
                     .map(ResolvedAddon::priceDelta)
@@ -961,11 +1074,18 @@ public class PosOrderService {
             List<String> addonNames = selectedAddons.stream()
                     .map(ResolvedAddon::name)
                     .toList();
-            OrderCalculationEngine.LineCalculation line = calculation.calculate(item, input.quantity(), addonUnitDelta);
+            boolean interState = order.getSupplierStateCodeSnapshot() != null
+                    && order.getPlaceOfSupplyStateCode() != null
+                    && !order.getSupplierStateCodeSnapshot().equals(order.getPlaceOfSupplyStateCode());
+            OrderCalculationEngine.LineCalculation line = calculation.calculate(item, input.quantity(), addonUnitDelta,
+                    interState);
             String orderItemId = ids.nextOrderItemId(order.getId());
             OrderItem orderItem = new OrderItem(orderItemId, hotelId, order.getId(), item.getId(),
-                    item.getName(), item.getCanonicalSku(), item.getPrice().add(addonUnitDelta), input.quantity(), line.discount(), line.cgst(),
-                    line.sgst(), line.vat(), line.total(), cleanItemNote(input.notes()), addonNames);
+                    item.getName(), item.getCanonicalSku(), item.getHsnSac(), item.getTaxClassification(),
+                    item.getTaxDataStatus(), item.getPrice().add(addonUnitDelta), input.quantity(), line.discount(),
+                    line.taxable(), line.cgstRate(), line.sgstRate(), line.vatRate(), line.igstRate(),
+                    line.cgst(), line.sgst(), line.vat(), line.igst(), line.total(),
+                    cleanItemNote(input.notes()), addonNames);
             OrderItem previous = previousLinesByMenuId.get(item.getId());
             if (previous != null) {
                 orderItem.setKitchenProgress(previous.getKitchenStatus(), previous.getKitchenUpdatedAt());
@@ -978,7 +1098,7 @@ public class PosOrderService {
             }
             subtotal = subtotal.add(line.gross());
             discounts = discounts.add(line.discount());
-            taxes = taxes.add(line.cgst()).add(line.sgst()).add(line.vat());
+            taxes = taxes.add(line.cgst()).add(line.sgst()).add(line.vat()).add(line.igst());
             total = total.add(line.total());
         }
         if (total.precision() > 12) throw bad("Order total exceeds supported amount");
@@ -1100,6 +1220,7 @@ public class PosOrderService {
     private void saveReceipt(String hotelId, Order order, String settledByUserId) {
         if (receipts.findByHotelIdAndOrderId(hotelId, order.getId()).isPresent()) return;
         Hotel hotel = hotels.findByIdAndStatus(hotelId, "ACTIVE").orElseThrow(() -> missing("Hotel not found"));
+        String receiptId = ids.nextReceiptId(hotelId);
         List<Map<String, Object>> lineSnapshot = lines.findAllByHotelIdAndOrderIdOrderById(hotelId, order.getId())
                 .stream().map(line -> {
                     Map<String, Object> itemMap = new LinkedHashMap<>();
@@ -1107,8 +1228,17 @@ public class PosOrderService {
                     itemMap.put("price", line.getPriceSnapshot());
                     itemMap.put("quantity", line.getQuantity());
                     itemMap.put("discount", line.getDiscountAmount());
+                    itemMap.put("taxableValue", line.getTaxableValue());
+                    itemMap.put("hsnSac", line.getHsnSacSnapshot());
+                    itemMap.put("taxClassification", line.getTaxClassificationSnapshot());
+                    itemMap.put("taxDataStatus", line.getTaxDataStatus());
+                    itemMap.put("cgstRate", line.getCgstRateSnapshot());
+                    itemMap.put("sgstRate", line.getSgstRateSnapshot());
+                    itemMap.put("vatRate", line.getVatRateSnapshot());
+                    itemMap.put("igstRate", line.getIgstRateSnapshot());
                     itemMap.put("cgst", line.getTaxCgst());
                     itemMap.put("sgst", line.getTaxSgst());
+                    itemMap.put("igst", line.getTaxIgst());
                     itemMap.put("vat", line.getTaxVat());
                     itemMap.put("lineTotal", line.getLineTotal());
                     if (line.getAddons() != null && !line.getAddons().isEmpty()) {
@@ -1118,6 +1248,15 @@ public class PosOrderService {
                 }).toList();
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("hotelName", hotel.getName());
+        if (order.getLegalNameSnapshot() != null) snapshot.put("legalName", order.getLegalNameSnapshot());
+        if (order.getGstinSnapshot() != null) snapshot.put("gstin", order.getGstinSnapshot());
+        if (order.getSupplierStateCodeSnapshot() != null) {
+            snapshot.put("supplierStateCode", order.getSupplierStateCodeSnapshot());
+        }
+        if (order.getPlaceOfSupplyStateCode() != null) {
+            snapshot.put("placeOfSupplyStateCode", order.getPlaceOfSupplyStateCode());
+        }
+        snapshot.put("taxProfileStatus", order.getTaxProfileStatus());
         snapshot.put("currency", hotel.getCurrencyCode());
         snapshot.put("receiptDetails", hotel.getReceiptDetails());
         snapshot.put("orderNumber", order.getOrderNumber());
@@ -1143,13 +1282,56 @@ public class PosOrderService {
             snapshot.put("settledBy", settledByName);
         }
         snapshot.put("openCashDrawer", paymentSummary.openCashDrawer());
-        snapshot.put("paidAt", Instant.now().toString());
-        String receiptId = ids.nextReceiptId(hotelId);
+        Instant issuedAt = Instant.now(clock);
+        LocalDate invoiceDate = TaxDocumentDates.atHotelDate(issuedAt, hotel.getTimezone());
+        snapshot.put("invoiceDate", invoiceDate.toString());
+        snapshot.put("invoiceKey", hotelId + ":" + receiptId);
+        snapshot.put("paidAt", issuedAt.toString());
         try {
-            receipts.save(new Receipt(receiptId, hotelId, order.getId(), receiptId, snapshot));
+            receipts.save(new Receipt(receiptId, hotelId, order.getId(), receiptId, snapshot, invoiceDate, issuedAt));
         } catch (org.springframework.dao.DataIntegrityViolationException ignored) {
             // Concurrent completion already persisted the unique receipt for this order.
         }
+    }
+
+    private TaxCreditNote createCreditNote(String hotelId, Order order, String userId,
+            BigDecimal refundAmount, String reason, Instant refundedAt) {
+        if (creditNotes == null) throw conflict("Tax credit note storage is unavailable");
+        Receipt invoice = receipts.findByHotelIdAndOrderId(hotelId, order.getId())
+                .orElseThrow(() -> conflict("A refund needs an issued invoice"));
+        List<OrderItem> invoiceLines = lines.findAllByHotelIdAndOrderIdOrderById(hotelId, order.getId());
+        boolean taxMissing = invoiceLines.stream().anyMatch(item -> !"RECORDED".equals(item.getTaxDataStatus()));
+        BigDecimal taxable = sum(invoiceLines, OrderItem::getTaxableValue);
+        BigDecimal cgst = sum(invoiceLines, OrderItem::getTaxCgst);
+        BigDecimal sgst = sum(invoiceLines, OrderItem::getTaxSgst);
+        BigDecimal igst = sum(invoiceLines, OrderItem::getTaxIgst);
+        BigDecimal vat = sum(invoiceLines, OrderItem::getTaxVat);
+        BigDecimal denominator = order.getGrandTotal();
+        BigDecimal fraction = denominator.signum() == 0 ? BigDecimal.ZERO
+                : refundAmount.divide(denominator, 12, RoundingMode.HALF_UP);
+        BigDecimal taxableReversal = proportional(taxable, fraction);
+        BigDecimal cgstReversal = taxMissing ? null : proportional(cgst, fraction);
+        BigDecimal sgstReversal = taxMissing ? null : proportional(sgst, fraction);
+        BigDecimal igstReversal = taxMissing ? null : proportional(igst, fraction);
+        BigDecimal vatReversal = taxMissing ? null : proportional(vat, fraction);
+        Hotel hotel = hotels.findByIdAndStatus(hotelId, "ACTIVE").orElseThrow(() -> missing("Hotel not found"));
+        LocalDate noteDate = TaxDocumentDates.atHotelDate(refundedAt, hotel.getTimezone());
+        String noteId = UUID.randomUUID().toString();
+        String noteNumber = "CN-" + noteId.substring(0, 12).toUpperCase(java.util.Locale.ROOT);
+        String noteKey = hotelId + ":" + noteNumber;
+        return creditNotes.saveAndFlush(new TaxCreditNote(noteId, hotelId, order.getId(), invoice.getId(),
+                noteNumber, noteKey, noteDate, refundAmount.setScale(2), taxableReversal,
+                cgstReversal, sgstReversal, igstReversal, vatReversal,
+                taxMissing ? "MISSING" : "RECORDED", reason, userId, refundedAt));
+    }
+
+    private static BigDecimal sum(List<OrderItem> items, java.util.function.Function<OrderItem, BigDecimal> field) {
+        return items.stream().map(field).filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal proportional(BigDecimal total, BigDecimal fraction) {
+        return total.multiply(fraction).setScale(2, RoundingMode.HALF_UP);
     }
 
     private String resolveReceiptChairCode(String hotelId, Order order) {
@@ -1334,6 +1516,13 @@ public class PosOrderService {
     private static String normalizeChairCode(String chairCode) {
         if (chairCode == null || chairCode.isBlank()) return null;
         return chairCode.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private static String normalizeStateCode(String stateCode, String fieldName) {
+        if (stateCode == null || stateCode.isBlank()) return null;
+        String normalized = stateCode.trim();
+        if (!normalized.matches("\\d{2}")) throw bad(fieldName + " must contain exactly two digits");
+        return normalized;
     }
 
     private static String roleName(String role) {
@@ -1597,6 +1786,9 @@ public class PosOrderService {
     private record FeedbackSnapshot(int rating, List<String> tags, Instant createdAt) { }
     private record GroupPaymentReservation(String groupId, String status, Instant expiresAt) { }
     public record PaymentInput(PaymentMethod method, BigDecimal amount, String reference) { }
+    public record RefundResult(String orderId, String creditNoteId, String creditNoteNumber,
+            String creditNoteKey, LocalDate creditNoteDate, BigDecimal refundedAmount,
+            BigDecimal cumulativeRefundedAmount, String refundStatus) { }
     public record LineView(String id, String menuItemId, String name, BigDecimal price, int quantity,
             BigDecimal discount, BigDecimal cgst, BigDecimal sgst, BigDecimal vat, BigDecimal lineTotal,
             String kitchenStatus, String cancelReason, Instant cancelledAt, List<String> addons) {

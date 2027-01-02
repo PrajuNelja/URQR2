@@ -11,13 +11,21 @@ import { useKitchenBoard } from "./Hooks/useKitchenBoard";
 import { useKitchenMenu } from "./Hooks/useKitchenMenu";
 import { useKitchenSession } from "./Hooks/useKitchenSession";
 import { useToast } from "./Hooks/useToast";
-import { playKitchenChime, primeKitchenAudio, type KitchenStation } from "./Config/kitchenConfig";
+import { KITCHEN_STATIONS, playKitchenChime, primeKitchenAudio, type KitchenStation, type KitchenStationOption } from "./Config/kitchenConfig";
+import { fetchKitchenStations } from "./Services/kitchenService";
 
 export default function Kitchen() {
   const { session, signIn, signOut, isSigningIn, loginError } = useKitchenSession();
   const { toasts, showToast, dismissToast } = useToast();
   const [activeScreen, setActiveScreen] = useState<"kitchen" | "menu">("kitchen");
   const [station, setStation] = useState<KitchenStation>("ALL");
+  const [stationOptions, setStationOptions] = useState<KitchenStationOption[]>(() =>
+    KITCHEN_STATIONS.map((option) => ({
+      ...option,
+      label: option.value === "ALL" ? option.label : option.label + " · Plan status unavailable",
+      disabled: option.value !== "ALL",
+    })),
+  );
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -35,6 +43,41 @@ export default function Kitchen() {
       window.removeEventListener("offline", goOffline);
     };
   }, []);
+  useEffect(() => {
+    if (!session) return;
+    const controller = new AbortController();
+    setStation("ALL");
+    setStationOptions(KITCHEN_STATIONS.map((option) => ({
+      ...option,
+      label: option.value === "ALL" ? option.label : option.label + " · Plan status unavailable",
+      disabled: option.value !== "ALL",
+    })));
+    const refreshStations = () => {
+      void fetchKitchenStations(controller.signal).then((stations) => {
+        if (controller.signal.aborted) return;
+        const nextOptions: KitchenStationOption[] = [
+          { value: "ALL", label: "All Stations" },
+          ...stations
+            .filter((candidate) => candidate.active || !candidate.includedInPlan)
+            .map((candidate) => ({
+              value: candidate.code,
+              label: candidate.includedInPlan ? candidate.label : candidate.label + " · Not in plan",
+              disabled: !candidate.includedInPlan,
+            })),
+        ];
+        setStationOptions(nextOptions);
+        setStation((current) => nextOptions.some((option) => option.value === current && !option.disabled) ? current : "ALL");
+      }).catch(() => {
+        // Keep station filters restricted to ALL until this hotel's plan is available.
+      });
+    };
+      refreshStations();
+      window.addEventListener("focus", refreshStations);
+      return () => {
+        window.removeEventListener("focus", refreshStations);
+        controller.abort();
+      };
+  }, [session?.hotelId]);
   const board = useKitchenBoard(Boolean(session), showToast, soundEnabled, station, isOnline, session?.hotelId, session?.role);
   const menu = useKitchenMenu({ enabled: Boolean(session), isOnline, showToast });
 
@@ -94,6 +137,7 @@ export default function Kitchen() {
               now={board.now}
               role={session.role}
               station={station}
+              stationOptions={stationOptions}
               onStationChange={setStation}
               updatingKeys={board.updatingKeys}
               onRefresh={board.refresh}

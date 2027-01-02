@@ -29,7 +29,7 @@ public class OrderController {
      if(x.tableCode()==null&&x.chairCode()==null&&!isWaiter(role)&&isDineIn(orderType))orderType="TAKEAWAY";
      if(x.tableCode()==null&&x.chairCode()==null&&isDineIn(orderType))throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,"Dine-in orders require an assigned chair");
      List<PosOrderService.PaymentInput> payments=x.payments()==null?List.of():x.payments().stream().map(p->new PosOrderService.PaymentInput(p.method(),p.amount(),p.reference())).toList();
-     return service.create(tenant.hotelId(jwt),tenant.userId(jwt),x.items().stream().map(i->new PosOrderService.LineInput(i.menuItemId(),i.quantity(),i.addonIds(),i.notes())).toList(),payments,x.tableCode(),orderType,x.chairCode(),role);
+     return service.create(tenant.hotelId(jwt),tenant.userId(jwt),x.items().stream().map(i->new PosOrderService.LineInput(i.menuItemId(),i.quantity(),i.addonIds(),i.notes())).toList(),payments,x.tableCode(),orderType,x.chairCode(),role,x.placeOfSupplyStateCode());
  }
  @GetMapping
  @PreAuthorize("hasAnyRole('MANAGER','CASHIER','WAITER','PROPERTY_ADMIN','PLATFORM_ADMIN')")
@@ -45,6 +45,14 @@ public class OrderController {
      if(Boolean.TRUE.equals(x.noRefund()))return service.cancel(hotelId,userId,id,x.reason(),refundConfirmed,true);
      return service.cancel(hotelId,userId,id,x.reason(),refundConfirmed);
  }
+ @PostMapping("/{id}/refunds")
+ @ResponseStatus(HttpStatus.CREATED)
+ @PreAuthorize("hasRole('MANAGER')")
+ public PosOrderService.RefundResult refund(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
+         @Valid @RequestBody RefundRequest request) {
+     return service.refund(tenant.hotelId(jwt), tenant.userId(jwt), id, request.amount(),
+             request.reason(), Boolean.TRUE.equals(request.manualRefundConfirmed()));
+ }
  @PostMapping("/{id}/items/{itemId}/cancel")
  @PreAuthorize("hasAnyRole('MANAGER','WAITER')")
  public PosOrderService.OrderView cancelItem(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,
@@ -55,10 +63,12 @@ public class OrderController {
  @GetMapping("/{id}/bill") public PosOrderService.OrderView bill(@AuthenticationPrincipal Jwt jwt,@PathVariable String id){String hotel=tenant.hotelId(jwt);service.assertOrderAccess(hotel,tenant.userId(jwt),tenant.role(jwt),id);return service.bill(hotel,id);}
  private static boolean isDineIn(String type){return type==null||"DINE_IN".equalsIgnoreCase(type.trim());}
  public record OrderRequest(@NotEmpty @Size(max=100) List<@Valid LineRequest> items,List<@Valid PaymentRequest> payments,
-         @Size(max=32) String tableCode,@Size(max=32) String orderType,@Pattern(regexp="[A-Za-z]{4}[1-9][0-9]{0,4}") String chairCode){
-     public OrderRequest(List<LineRequest> items,List<PaymentRequest> payments,String tableCode,String orderType){this(items,payments,tableCode,orderType,null);}
-     public OrderRequest(List<LineRequest> items,List<PaymentRequest> payments){this(items,payments,null,null,null);}
-     public OrderRequest(List<LineRequest> items){this(items,List.of(),null,null,null);}
+         @Size(max=32) String tableCode,@Size(max=32) String orderType,@Pattern(regexp="[A-Za-z]{4}[1-9][0-9]{0,4}") String chairCode,
+         @Pattern(regexp="(?:[0-9]{2})?") String placeOfSupplyStateCode){
+     public OrderRequest(List<LineRequest> items,List<PaymentRequest> payments,String tableCode,String orderType,String chairCode){this(items,payments,tableCode,orderType,chairCode,null);}
+     public OrderRequest(List<LineRequest> items,List<PaymentRequest> payments,String tableCode,String orderType){this(items,payments,tableCode,orderType,null,null);}
+     public OrderRequest(List<LineRequest> items,List<PaymentRequest> payments){this(items,payments,null,null,null,null);}
+     public OrderRequest(List<LineRequest> items){this(items,List.of(),null,null,null,null);}
  }
  public record LineRequest(
          @NotBlank
@@ -78,5 +88,7 @@ public class OrderController {
      public CancelRequest(String reason){this(reason,null,null);}
      public CancelRequest(String reason, Boolean refundConfirmed){this(reason,refundConfirmed,null);}
  }
+ public record RefundRequest(@NotNull @DecimalMin("0.01") @Digits(integer=10,fraction=2) BigDecimal amount,
+         @NotBlank @Size(max=500) String reason, @NotNull Boolean manualRefundConfirmed) { }
  public record ItemCancelRequest(@NotBlank @Size(max=500)String reason){}
 }

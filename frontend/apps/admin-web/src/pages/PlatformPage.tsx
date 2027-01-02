@@ -911,6 +911,8 @@ export function PlatformPage() {
                 <th className="px-3 py-2.5">{ADMIN_COPY.platform.terminalHotel}</th>
                 <th className="px-3 py-2.5">{ADMIN_COPY.platform.terminalType}</th>
                 <th className="px-3 py-2.5">{ADMIN_COPY.platform.bridge}</th>
+                <th className="px-3 py-2.5">Printer</th>
+                <th className="px-3 py-2.5">Print Queue</th>
                 <th className="px-3 py-2.5">{ADMIN_COPY.platform.lastSeen}</th>
               </tr>
             </thead>
@@ -938,8 +940,24 @@ export function PlatformPage() {
                             : "bg-[var(--urqr-error-bg)] text-[var(--urqr-error)]"
                         }`}
                       >
-                        {device.bridgeOnline ? "ONLINE" : "OFFLINE"}
+                        {device.bridgeStatus ?? (device.bridgeOnline ? "ONLINE" : "OFFLINE")}
                       </span>
+                    </td>
+                    <td
+                      className="px-3 py-2.5"
+                      data-testid={"platform-device-printer-" + device.id}
+                    >
+                      {device.printerStatus ?? "UNKNOWN"}
+                    </td>
+                    <td
+                      className="px-3 py-2.5 font-mono"
+                      data-testid={"platform-device-spool-" + device.id}
+                    >
+                      {device.pendingJobs == null ? "Unknown" : device.pendingJobs + " pending"}
+                      {device.pendingJobs != null && device.pendingJobs > 0 &&
+                        device.oldestPendingAgeSeconds != null
+                        ? " · oldest " + device.oldestPendingAgeSeconds + "s"
+                        : ""}
                     </td>
                     <td className="px-3 py-2.5 font-mono">
                       {formatDeviceLastSeenAge(device.lastSeenAt, nowMs)}{" "}
@@ -958,7 +976,7 @@ export function PlatformPage() {
               {filteredDevices.length === 0 && (
                 <tr>
                   <td
-                    colSpan={4}
+                    colSpan={6}
                     className="px-3 py-4 text-center text-[var(--urqr-text-muted)]"
                   >
                     {normalizedSearch

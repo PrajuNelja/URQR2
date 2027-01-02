@@ -8,7 +8,8 @@ export const KITCHEN_STATIONS = [
   { value: "DESSERTS", label: "Desserts" },
 ] as const;
 
-export type KitchenStation = (typeof KITCHEN_STATIONS)[number]["value"];
+export type KitchenStation = string;
+export type KitchenStationOption = { value: KitchenStation; label: string; disabled?: boolean };
 
 export function getKitchenStationLabel(station: KitchenStation) {
   return KITCHEN_STATIONS.find((option) => option.value === station)?.label ?? "All Stations";

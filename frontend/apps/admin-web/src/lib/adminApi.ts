@@ -15,7 +15,11 @@ import {
   type PlatformHotel,
 } from "@urqr/types";
 import { apiClient } from "./apiClient";
-import { triggerFileDownload, type QrBatchSticker } from "./qrSvg";
+import {
+  triggerFileDownload,
+  type QrBatchSnapshot,
+  type QrBatchSticker,
+} from "./qrSvg";
 import { ADMIN_COPY } from "./adminCopy";
 import { useAdminAuthStore } from "../stores/adminAuthStore";
 
@@ -186,6 +190,11 @@ export const BackendDeviceStatusSchema = z.object({
   deviceType: z.string().min(1),
   label: z.string().min(1),
   bridgeOnline: z.boolean(),
+  bridgeStatus: z.string().nullable().optional(),
+  printerStatus: z.string().nullable().optional(),
+  latencyMs: z.number().int().nonnegative().nullable().optional(),
+  pendingJobs: z.number().int().nonnegative().nullable().optional(),
+  oldestPendingAgeSeconds: z.number().int().nonnegative().nullable().optional(),
   appVersion: z.string().nullable().optional(),
   lastSeenAt: z.string().nullable().optional(),
 });
@@ -212,6 +221,8 @@ export const DailySalesReportSchema = z.object({
   cgst: z.number().nonnegative().optional().default(0),
   sgst: z.number().nonnegative().optional().default(0),
   vat: z.number().nonnegative().optional().default(0),
+  igst: z.number().nonnegative().optional().default(0),
+  missingTaxItems: z.number().int().nonnegative().optional().default(0),
 });
 export type DailySalesReport = z.infer<typeof DailySalesReportSchema>;
 
@@ -473,7 +484,9 @@ export const SaasHotelQuotaSchema = z.object({
   managerAllowance: z.number().int().nullable().optional().default(null),
   activeStaff: z.number().int().nonnegative().optional().default(0),
   staffAllowance: z.number().int().nullable().optional().default(null),
-  activeStationOptions: z.array(z.object({ code: z.string(), label: z.string() })).optional().default([]),
+  activeStationOptions: z.array(z.object({
+    code: z.string(), label: z.string(), includedInPlan: z.boolean().optional().default(false),
+  })).optional().default([]),
   includedInPlan: z.boolean().optional().default(false),
 });
 export const SaasPlanHotelSelectionSchema = z.object({
@@ -607,9 +620,69 @@ export async function listPlatformSaasPlans(): Promise<SaasPlan[]> {
   return z.array(SaasPlanSchema).parse(res.data);
 }
 
+export const PlatformSaasPlanAssignmentContextSchema = z.object({
+  hotelGroupId: z.string(),
+  groupName: z.string(),
+  groupStatus: z.string(),
+  subscription: SaasSubscriptionSchema.nullable(),
+  manualPlanActivationEnabled: z.boolean(),
+  hasPendingActivationRequest: z.boolean(),
+  hotels: z.array(z.object({
+    hotelId: z.string(),
+    hotelName: z.string(),
+    hotelStatus: z.string(),
+    includedInPlan: z.boolean(),
+    activeStationOptions: z.array(z.object({
+      code: z.string(),
+      label: z.string(),
+      includedInPlan: z.boolean().optional().default(false),
+    })),
+  })),
+});
+export type PlatformSaasPlanAssignmentContext = z.infer<typeof PlatformSaasPlanAssignmentContextSchema>;
+
+export async function fetchPlatformSaasPlanAssignmentContext(
+  hotelId: string,
+): Promise<PlatformSaasPlanAssignmentContext> {
+  const res = await apiClient.get<unknown>(
+    `/platform/saas-plans/hotels/${encodeURIComponent(hotelId)}/assignment-context`,
+  );
+  return PlatformSaasPlanAssignmentContextSchema.parse(res.data);
+}
+
+export async function assignPlatformSaasPlan(
+  hotelId: string,
+  payload: {
+    planCode: string;
+    billingInterval: "MONTHLY" | "ANNUAL";
+    hotelSelections: Array<{ hotelId: string; stationCodes: string[] }>;
+  },
+): Promise<SaasPlanActivationRequest> {
+  const res = await apiClient.put<unknown>(
+    `/platform/saas-plans/hotels/${encodeURIComponent(hotelId)}/assignment`,
+    payload,
+  );
+  return SaasPlanActivationRequestSchema.parse(res.data);
+}
+
 export async function listPlatformSaasActivationRequests(): Promise<SaasPlanActivationRequest[]> {
   const res = await apiClient.get<unknown>("/platform/saas-plans/activation-requests");
   return z.array(SaasPlanActivationRequestSchema).parse(res.data);
+}
+
+export const FailedSaasWebhookEventSchema = z.object({
+  eventId: z.string(),
+  providerSubscriptionId: z.string().nullable(),
+  eventType: z.string(),
+  providerCreatedAt: z.string(),
+  processedAt: z.string().nullable(),
+  failureReason: z.string().nullable(),
+});
+export type FailedSaasWebhookEvent = z.infer<typeof FailedSaasWebhookEventSchema>;
+
+export async function listPlatformFailedSaasWebhooks(): Promise<FailedSaasWebhookEvent[]> {
+  const res = await apiClient.get<unknown>("/platform/saas-plans/webhook-events/failed");
+  return z.array(FailedSaasWebhookEventSchema).parse(res.data);
 }
 
 export async function approvePlatformSaasActivationRequest(requestId: string): Promise<SaasPlanActivationRequest> {
@@ -633,6 +706,22 @@ export async function configurePlatformSaasPlan(
 ): Promise<SaasPlan> {
   const res = await apiClient.put<unknown>(`/platform/saas-plans/${encodeURIComponent(planCode)}`, payload);
   return SaasPlanSchema.parse(res.data);
+}
+
+export const SaasPlanLimitImpactSchema = z.object({
+  hotelGroupId: z.string(),
+  groupName: z.string(),
+  hotelId: z.string().nullable(),
+  hotelName: z.string().nullable(),
+  dimension: z.string(),
+  currentUsage: z.number().int(),
+  newAllowance: z.number().int().nullable(),
+});
+export type SaasPlanLimitImpact = z.infer<typeof SaasPlanLimitImpactSchema>;
+
+export async function listPlatformSaasPlanImpacts(planCode: string): Promise<SaasPlanLimitImpact[]> {
+  const res = await apiClient.get<unknown>(`/platform/saas-plans/${encodeURIComponent(planCode)}/impacts`);
+  return z.array(SaasPlanLimitImpactSchema).parse(res.data);
 }
 
 export async function setPlatformHotelChairMultiplier(
@@ -1039,6 +1128,39 @@ export async function fetchHotelProfile(): Promise<PlatformHotel> {
   return PlatformHotelSchema.parse(res.data);
 }
 
+export const HotelTaxProfileSchema = z.object({
+  hotelId: z.string(),
+  legalName: z.string().nullable(),
+  gstin: z.string().nullable(),
+  stateCode: z.string().nullable(),
+  registrationType: z.enum(["REGULAR", "COMPOSITION", "UNREGISTERED"]),
+  complete: z.boolean(),
+});
+export type HotelTaxProfile = z.infer<typeof HotelTaxProfileSchema>;
+
+export async function fetchHotelTaxProfile(hotelId: string): Promise<HotelTaxProfile> {
+  const response = await apiClient.get<unknown>(
+    `/hotel/${encodeURIComponent(hotelId)}/tax-profile`,
+  );
+  return HotelTaxProfileSchema.parse(response.data);
+}
+
+export async function updateHotelTaxProfile(
+  hotelId: string,
+  payload: {
+    legalName: string;
+    gstin: string;
+    stateCode: string;
+    registrationType: HotelTaxProfile["registrationType"];
+  },
+): Promise<HotelTaxProfile> {
+  const response = await apiClient.patch<unknown>(
+    `/hotel/${encodeURIComponent(hotelId)}/tax-profile`,
+    payload,
+  );
+  return HotelTaxProfileSchema.parse(response.data);
+}
+
 export async function fetchHotelSettings(
   hotelId: string,
 ): Promise<BackendHotelSettings> {
@@ -1375,29 +1497,45 @@ export async function fetchQrBatchStickers(
 export async function fetchChairQrBatchStickers(
   customerWebOrigin = import.meta.env.VITE_CUSTOMER_WEB_ORIGIN ||
     "https://order.neljatech.in",
-): Promise<QrBatchSticker[]> {
-  const chairs = await listChairs();
+): Promise<QrBatchSnapshot> {
+  return classifyChairQrBatch(await listChairs(), customerWebOrigin);
+}
+
+export function classifyChairQrBatch(
+  chairs: AdminChair[],
+  customerWebOrigin: string,
+): QrBatchSnapshot {
   const baseOrigin = customerWebOrigin.replace(/\/+$/, "");
-  return chairs
-    .filter((chair) => chair.active && Boolean(chair.qrUrl?.trim()))
-    .map((chair) => {
-      const rawUrl = chair.qrUrl?.trim() ?? "";
+  const included: QrBatchSticker[] = [];
+  const excluded: QrBatchSnapshot["excluded"] = [];
+  for (const chair of chairs) {
+    const rawUrl = chair.qrUrl?.trim() ?? "";
+    const label =
+      chair.section && chair.chairNumber !== null && chair.chairNumber !== undefined
+        ? `Chair ${chair.section}${chair.chairNumber}`
+        : `Chair ${chair.chairCode}`;
+    const reasons: string[] = [];
+    if (!chair.active) reasons.push("Inactive");
+    if (!rawUrl) reasons.push("QR URL missing");
+    if (reasons.length > 0) {
+      excluded.push({ tableCode: chair.chairCode, label, reasons });
+      continue;
+    }
+
       const fullUrl = /^https?:\/\//i.test(rawUrl)
         ? rawUrl
         : `${baseOrigin}${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`;
       const tokenMatch = /[?&]qr_token=([^&]+)/.exec(rawUrl);
-      const label =
-        chair.section && chair.chairNumber !== null && chair.chairNumber !== undefined
-          ? `Chair ${chair.section}${chair.chairNumber}`
-          : `Chair ${chair.chairCode}`;
-      return {
+      included.push({
         tableCode: chair.chairCode,
         label,
         qrToken: tokenMatch ? decodeURIComponent(tokenMatch[1]) : null,
         customerPath: rawUrl,
         fullUrl,
-      };
-    });
+        revision: chair.updatedAt ?? chair.createdAt ?? null,
+      });
+  }
+  return { included, excluded };
 }
 
 export async function listDevices(): Promise<BackendDeviceStatus[]> {
@@ -1410,6 +1548,22 @@ export async function fetchDailySales(date: string): Promise<DailySalesReport> {
     params: { date },
   });
   return DailySalesReportSchema.parse(res.data);
+}
+
+export async function fetchAccountingExport(
+  from: string,
+  to: string,
+): Promise<{ csv: string; generationId: string; rowCount: number; sha256: string }> {
+  const response = await apiClient.get<string>("/reports/accounting-export", {
+    params: { from, to },
+    responseType: "text",
+  });
+  return {
+    csv: response.data,
+    generationId: String(response.headers["x-export-generation-id"] ?? ""),
+    rowCount: Number(response.headers["x-export-row-count"] ?? 0),
+    sha256: String(response.headers["x-export-sha256"] ?? ""),
+  };
 }
 
 const MAX_SALES_RANGE_DAYS = 31;
@@ -1504,6 +1658,8 @@ export async function fetchDailySalesRange(
     cgst: reports.reduce((sum, r) => sum + (r.cgst ?? 0), 0),
     sgst: reports.reduce((sum, r) => sum + (r.sgst ?? 0), 0),
     vat: reports.reduce((sum, r) => sum + (r.vat ?? 0), 0),
+    igst: reports.reduce((sum, r) => sum + (r.igst ?? 0), 0),
+    missingTaxItems: reports.reduce((sum, r) => sum + (r.missingTaxItems ?? 0), 0),
   };
 
   return { summary, dailyBreakdown: reports };
@@ -1657,6 +1813,7 @@ export const PlatformTelemetrySchema = z.object({
   pendingOutbox: z.number(),
   failedOutbox: z.number(),
   deadLetterOutbox: z.number(),
+  oldestPendingAgeSeconds: z.number().int().nonnegative().optional().default(0),
   hotelsOnline: z.number(),
   bridgesOnline: z.number(),
   bridgesOffline: z.number(),
@@ -1666,6 +1823,9 @@ export const PlatformTelemetrySchema = z.object({
       hotelId: z.string(),
       onlineDevices: z.number(),
       offlineDevices: z.number(),
+      printerIssueDevices: z.number().int().nonnegative().optional().default(0),
+      pendingPrintJobs: z.number().int().nonnegative().optional().default(0),
+      oldestPendingPrintAgeSeconds: z.number().int().nonnegative().optional().default(0),
     }),
   ),
 });
@@ -1772,6 +1932,7 @@ export const AdminKitchenStationSchema = z.object({
   label: z.string().min(1).max(80),
   active: z.boolean(),
   sortOrder: z.number().int().optional().default(0),
+  includedInPlan: z.boolean().optional().default(false),
 });
 export type AdminKitchenStation = z.infer<typeof AdminKitchenStationSchema>;
 

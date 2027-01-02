@@ -34,6 +34,7 @@ export const adminQueryKeys = {
   centrifugo: (role: string, hotelId: string | null) =>
     ["admin", "centrifugo", role, hotelId ?? "all"] as const,
   hotelProfile: (hotelId: string) => ["admin", "hotel", hotelId] as const,
+  hotelTaxProfile: (hotelId: string) => ["admin", "hotel-tax-profile", hotelId] as const,
   hotelSettings: (hotelId: string) =>
     ["admin", "hotel-settings", hotelId] as const,
   roles: (hotelId: string) => ["admin", "roles", hotelId] as const,

@@ -25,6 +25,8 @@ public class HotelService {
     private final ApplicationEventPublisher events;
 
     public record HotelCatalogUpdatedEvent(String hotelId) { }
+    public record HotelTaxProfile(String hotelId, String legalName, String gstin, String stateCode,
+            String registrationType, boolean complete) { }
 
     public HotelService(HotelRepository hotels) {
         this(hotels, "", null, null);
@@ -61,6 +63,51 @@ public class HotelService {
         return new HotelSettings(hotel.getId(), decimal(details, "cgstRate"), decimal(details, "sgstRate"),
                 decimal(details, "vatRate"), text(details, "receiptHeader"), text(details, "receiptFooter"),
                 bool(details, "selfCheckoutEnabled", false), bool(details, "payAtCounterEnabled", true));
+    }
+
+    @Transactional(readOnly = true)
+    public HotelTaxProfile getTaxProfile(String hotelId) {
+        Hotel hotel = activeHotel(hotelId);
+        return taxProfile(hotel);
+    }
+
+    @Transactional
+    public HotelTaxProfile updateTaxProfile(String hotelId, String legalName, String gstin,
+            String stateCode, String registrationType) {
+        Hotel hotel = activeHotel(hotelId);
+        String normalizedName = legalName == null ? null : legalName.trim();
+        String normalizedGstin = gstin == null || gstin.isBlank() ? null
+                : gstin.trim().toUpperCase(java.util.Locale.ROOT);
+        String normalizedState = stateCode == null || stateCode.isBlank() ? null : stateCode.trim();
+        String normalizedType = registrationType == null || registrationType.isBlank() ? "UNREGISTERED"
+                : registrationType.trim().toUpperCase(java.util.Locale.ROOT);
+
+        if (normalizedName == null || normalizedName.length() > 160) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Legal name is required and must be at most 160 characters");
+        }
+        if (normalizedState == null || !normalizedState.matches("\\d{2}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "State code must contain exactly two digits");
+        }
+        if (!java.util.Set.of("REGULAR", "COMPOSITION", "UNREGISTERED").contains(normalizedType)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported tax registration type");
+        }
+        if ("UNREGISTERED".equals(normalizedType)) {
+            if (normalizedGstin != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unregistered hotels cannot set a GSTIN");
+            }
+        } else if (normalizedGstin == null || !normalizedGstin.matches("[0-9]{2}[A-Z0-9]{13}")
+                || !normalizedGstin.startsWith(normalizedState)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "GSTIN must be valid and its first two digits must match the state code");
+        }
+        hotel.updateTaxProfile(normalizedName, normalizedGstin, normalizedState, normalizedType);
+        hotels.saveAndFlush(hotel);
+        return taxProfile(hotel);
+    }
+
+    private static HotelTaxProfile taxProfile(Hotel hotel) {
+        return new HotelTaxProfile(hotel.getId(), hotel.getLegalName(), hotel.getGstin(), hotel.getStateCode(),
+                hotel.getTaxRegistrationType(), hotel.isTaxProfileComplete());
     }
 
     @Transactional

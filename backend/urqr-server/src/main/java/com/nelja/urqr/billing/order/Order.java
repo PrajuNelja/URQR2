@@ -69,6 +69,16 @@ public class Order {
     private String customerName;
     @Column(name = "customer_phone", length = 32)
     private String customerPhone;
+    @Column(name = "place_of_supply_state_code", length = 2)
+    private String placeOfSupplyStateCode;
+    @Column(name = "supplier_state_code_snapshot", length = 2)
+    private String supplierStateCodeSnapshot;
+    @Column(name = "legal_name_snapshot", length = 160)
+    private String legalNameSnapshot;
+    @Column(name = "gstin_snapshot", length = 15)
+    private String gstinSnapshot;
+    @Column(name = "tax_profile_status", nullable = false, length = 16)
+    private String taxProfileStatus = "MISSING";
     @Column(name = "kitchen_status", nullable = false, length = 20)
     private String kitchenStatus = "QUEUED";
     @Transient
@@ -126,6 +136,11 @@ public class Order {
     public String getCustomerName() { return customerName; }
     public void setCustomerName(String customerName) { this.customerName = customerName; }
     public String getCustomerPhone() { return customerPhone; }
+    public String getPlaceOfSupplyStateCode() { return placeOfSupplyStateCode; }
+    public String getSupplierStateCodeSnapshot() { return supplierStateCodeSnapshot; }
+    public String getLegalNameSnapshot() { return legalNameSnapshot; }
+    public String getGstinSnapshot() { return gstinSnapshot; }
+    public String getTaxProfileStatus() { return taxProfileStatus; }
     public String getKitchenStatus() { return kitchenStatus; }
     public String getCancelReason() { return cancelReason; }
     public Instant getCancelledAt() { return cancelledAt; }
@@ -146,6 +161,28 @@ public class Order {
     }
 
     public void setPaymentStatus(PaymentStatus status) { paymentStatus = status; }
+
+    public void recordRefund(BigDecimal amount, String confirmedBy, Instant at) {
+        if (amount == null || amount.signum() <= 0 || grandTotal == null
+                || refundedAmount.add(amount).compareTo(grandTotal) > 0) {
+            throw new IllegalArgumentException("Refund exceeds the remaining order amount");
+        }
+        refundedAmount = refundedAmount.add(amount).setScale(2);
+        refundStatus = refundedAmount.compareTo(grandTotal) == 0
+                ? RefundStatus.REFUNDED : RefundStatus.PARTIALLY_REFUNDED;
+        refundConfirmedBy = confirmedBy;
+        refundConfirmedAt = at;
+        updatedAt = at;
+    }
+
+    public void setTaxContext(String placeOfSupplyStateCode, String supplierStateCode, String legalName,
+            String gstin, boolean taxProfileComplete) {
+        this.placeOfSupplyStateCode = placeOfSupplyStateCode;
+        this.supplierStateCodeSnapshot = supplierStateCode;
+        this.legalNameSnapshot = legalName;
+        this.gstinSnapshot = gstin;
+        this.taxProfileStatus = taxProfileComplete ? "RECORDED" : "MISSING";
+    }
 
     public void setKitchenStatus(String status) {
         kitchenStatus = status;

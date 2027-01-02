@@ -94,30 +94,40 @@ export function PlatformOutboxDrawer({ onClose }: PlatformOutboxDrawerProps) {
             Loading platform telemetry...
           </p>
         ) : t ? (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="rounded-lg border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-3">
-              <p className="text-[11px] text-[var(--urqr-text-muted)]">Pending</p>
-              <p className="text-base font-bold">{t.pendingOutbox}</p>
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-lg border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-3">
+                <p className="text-[11px] text-[var(--urqr-text-muted)]">Pending</p>
+                <p className="text-base font-bold">{t.pendingOutbox}</p>
+              </div>
+              <div className="rounded-lg border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-3">
+                <p className="text-[11px] text-[var(--urqr-text-muted)]">Failed</p>
+                <p className="text-base font-bold text-[var(--urqr-error)]">
+                  {t.failedOutbox}
+                </p>
+              </div>
+              <div className="rounded-lg border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-3">
+                <p className="text-[11px] text-[var(--urqr-text-muted)]">Dead-Letter</p>
+                <p className="text-base font-bold text-[var(--urqr-error)]">
+                  {t.deadLetterOutbox}
+                </p>
+              </div>
+              <div className="rounded-lg border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-3">
+                <p className="text-[11px] text-[var(--urqr-text-muted)]">Hotels Online</p>
+                <p className="text-base font-bold text-[var(--urqr-success)]">
+                  {t.hotelsOnline}
+                </p>
+              </div>
             </div>
-            <div className="rounded-lg border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-3">
-              <p className="text-[11px] text-[var(--urqr-text-muted)]">Failed</p>
-              <p className="text-base font-bold text-[var(--urqr-error)]">
-                {t.failedOutbox}
-              </p>
-            </div>
-            <div className="rounded-lg border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-3">
-              <p className="text-[11px] text-[var(--urqr-text-muted)]">Dead-Letter</p>
-              <p className="text-base font-bold text-[var(--urqr-error)]">
-                {t.deadLetterOutbox}
-              </p>
-            </div>
-            <div className="rounded-lg border border-[var(--urqr-border)] bg-[var(--urqr-surface-alt)] p-3">
-              <p className="text-[11px] text-[var(--urqr-text-muted)]">Hotels Online</p>
-              <p className="text-base font-bold text-[var(--urqr-success)]">
-                {t.hotelsOnline}
-              </p>
-            </div>
-          </div>
+            <p
+              data-testid="outbox-oldest-pending-age"
+              className="text-xs text-[var(--urqr-text-muted)]"
+            >
+              Oldest pending event: {t.pendingOutbox + t.failedOutbox > 0
+                ? t.oldestPendingAgeSeconds + " seconds"
+                : "none"}
+            </p>
+          </>
         ) : (
           <p className="text-xs text-[var(--urqr-error)]">
             Failed to load platform telemetry.

@@ -60,12 +60,13 @@ public class DailySalesController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only CSV export is supported");
         }
         DailySalesService.Report report = service.report(tenant.hotelId(jwt), date);
-        String csv = "business_date,currency,total_payments,orders_with_payments,total_tax_collected,cgst,sgst,vat,"
+        String csv = "business_date,currency,total_payments,orders_with_payments,total_tax_collected,cgst,sgst,igst,vat,missing_tax_items,"
                 + "cancelled_orders,refunded_amount\r\n"
                 + report.businessDate() + "," + report.currency() + ","
                 + amount(report.totalPayments()) + "," + report.ordersWithPayments() + ","
                 + amount(report.totalTaxCollected()) + "," + amount(report.cgst()) + ","
-                + amount(report.sgst()) + "," + amount(report.vat()) + ","
+                + amount(report.sgst()) + "," + amount(report.igst()) + "," + amount(report.vat()) + ","
+                + report.missingTaxItems() + ","
                 + report.cancelledOrders() + "," + amount(report.refundedAmount()) + "\r\n";
         return ResponseEntity.ok()
                 .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))

@@ -20,6 +20,9 @@ public class MenuItem {
  @Column(name="kitchen_station",nullable=false,length=32) private String kitchenStation="ALL";
  @Column(name="image_url",length=2048) private String imageUrl;
  @Column(name="canonical_sku",length=64) private String canonicalSku;
+ @Column(name="hsn_sac",length=8) private String hsnSac;
+ @Column(name="tax_classification",nullable=false,length=16) private String taxClassification="UNKNOWN";
+ @Column(name="tax_data_status",nullable=false,length=16) private String taxDataStatus="MISSING";
  @Column(name="is_vegetarian",nullable=false) private boolean vegetarian;
  @Column(name="dietary_type",length=16) private String dietaryType;
  @ManyToOne(fetch=FetchType.LAZY) @JoinColumns({@JoinColumn(name="hotel_id",referencedColumnName="hotel_id",insertable=false,updatable=false),@JoinColumn(name="category_id",referencedColumnName="id",insertable=false,updatable=false)}) private MenuCategory category;
@@ -29,6 +32,18 @@ public class MenuItem {
  public String getKitchenStation(){return kitchenStation;}
  public String getImageUrl(){return imageUrl;}
  public String getCanonicalSku(){return canonicalSku;}
+ public String getHsnSac(){return hsnSac;}
+ public String getTaxClassification(){return taxClassification;}
+ public String getTaxDataStatus(){return taxDataStatus;}
+ public void setTaxProfile(String hsnSac,String classification,String dataStatus){
+  String normalizedHsn=hsnSac==null||hsnSac.isBlank()?null:hsnSac.trim();
+  if(normalizedHsn!=null&&!normalizedHsn.matches("[0-9]{4,8}"))throw new IllegalArgumentException("HSN/SAC must contain 4 to 8 digits");
+  String normalizedClassification=classification==null||classification.isBlank()?"UNKNOWN":classification.trim().toUpperCase(java.util.Locale.ROOT);
+  if(!java.util.Set.of("GST","VAT","EXEMPT","UNKNOWN").contains(normalizedClassification))throw new IllegalArgumentException("Unsupported tax classification");
+  String normalizedStatus=dataStatus==null||dataStatus.isBlank()?"MISSING":dataStatus.trim().toUpperCase(java.util.Locale.ROOT);
+  if(!java.util.Set.of("RECORDED","MISSING").contains(normalizedStatus))throw new IllegalArgumentException("Unsupported tax data status");
+  this.hsnSac=normalizedHsn;this.taxClassification=normalizedClassification;this.taxDataStatus=normalizedStatus;
+ }
  public void setCanonicalSku(String value){
   if(value==null||value.isBlank()){canonicalSku=null;return;}
   String normalized=value.trim().toUpperCase(java.util.Locale.ROOT);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AlertCircle, Check, ChefHat, ChevronDown, LoaderCircle, Search, WifiOff, X } from "lucide-react";
-import { KITCHEN_LANES, KITCHEN_STATIONS, type KitchenStation } from "../Config/kitchenConfig";
+import { KITCHEN_LANES, KITCHEN_STATIONS, type KitchenStation, type KitchenStationOption } from "../Config/kitchenConfig";
 import type { KitchenCancelledAlert, KitchenTicket, KitchenLaneStatus, KitchenStatus } from "../Types/kitchen";
 import { KitchenTicketCard } from "./KitchenTicketCard";
 
@@ -13,6 +13,7 @@ interface Props {
   now: number;
   role: string;
   station: KitchenStation;
+  stationOptions: KitchenStationOption[];
   onStationChange: (station: KitchenStation) => void;
   updatingKeys: Set<string>;
   onRefresh: () => void;
@@ -54,7 +55,7 @@ export function KitchenBoard(props: Props) {
             </button>
           )}
         </label>
-        <StationSelector station={props.station} onStationChange={props.onStationChange} />
+        <StationSelector station={props.station} stationOptions={props.stationOptions} onStationChange={props.onStationChange} />
       </div>
       {!isOnline ? (
         <div className="sync-banner offline-banner" role="status" data-testid="kds-offline-banner">
@@ -132,10 +133,17 @@ export function KitchenBoard(props: Props) {
 
 function StationSelector(props: {
   station: KitchenStation;
+  stationOptions: KitchenStationOption[];
   onStationChange: (station: KitchenStation) => void;
 }) {
-  const selectedIndex = Math.max(0, KITCHEN_STATIONS.findIndex((option) => option.value === props.station));
-  const selectedStation = KITCHEN_STATIONS[selectedIndex];
+  const options: KitchenStationOption[] = props.stationOptions.length
+    ? props.stationOptions
+    : KITCHEN_STATIONS.map((option) => ({ ...option, disabled: false }));
+  const matchingIndex = options.findIndex((option) => option.value === props.station && !option.disabled);
+  const selectedIndex = matchingIndex >= 0
+    ? matchingIndex
+    : Math.max(0, options.findIndex((option) => !option.disabled));
+  const selectedStation = options[selectedIndex];
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(selectedIndex);
   const selectorRef = useRef<HTMLDivElement>(null);
@@ -178,10 +186,24 @@ function StationSelector(props: {
 
   const handleOptionKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     let nextIndex: number | null = null;
-    if (event.key === "ArrowDown") nextIndex = (index + 1) % KITCHEN_STATIONS.length;
-    if (event.key === "ArrowUp") nextIndex = (index - 1 + KITCHEN_STATIONS.length) % KITCHEN_STATIONS.length;
-    if (event.key === "Home") nextIndex = 0;
-    if (event.key === "End") nextIndex = KITCHEN_STATIONS.length - 1;
+    const findNextEnabled = (from: number, direction: 1 | -1) => {
+      for (let offset = 1; offset <= options.length; offset += 1) {
+        const candidate = (from + direction * offset + options.length) % options.length;
+        if (!options[candidate].disabled) return candidate;
+      }
+      return from;
+    };
+    if (event.key === "ArrowDown") nextIndex = findNextEnabled(index, 1);
+    if (event.key === "ArrowUp") nextIndex = findNextEnabled(index, -1);
+    if (event.key === "Home") nextIndex = options.findIndex((option) => !option.disabled);
+    if (event.key === "End") {
+      for (let optionIndex = options.length - 1; optionIndex >= 0; optionIndex -= 1) {
+        if (!options[optionIndex].disabled) {
+          nextIndex = optionIndex;
+          break;
+        }
+      }
+    }
 
     if (nextIndex !== null) {
       event.preventDefault();
@@ -191,7 +213,7 @@ function StationSelector(props: {
     }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      chooseStation(KITCHEN_STATIONS[index].value);
+      if (!options[index].disabled) chooseStation(options[index].value);
     } else if (event.key === "Escape") {
       event.preventDefault();
       setIsOpen(false);
@@ -234,15 +256,17 @@ function StationSelector(props: {
           aria-label="Kitchen station options"
         >
           <div className="station-select-menu-heading">Filter orders by station</div>
-          {KITCHEN_STATIONS.map((option, index) => {
+          {options.map((option, index) => {
             const selected = option.value === props.station;
             return (
               <button
-                className={"station-option" + (index === activeIndex ? " is-active" : "") + (selected ? " is-selected" : "")}
+                className={"station-option" + (index === activeIndex ? " is-active" : "") + (selected ? " is-selected" : "") + (option.disabled ? " is-disabled" : "")}
                 key={option.value}
                 id={`kitchen-station-option-${option.value.toLowerCase()}`}
                 type="button"
+                disabled={option.disabled}
                 role="option"
+                aria-disabled={option.disabled}
                 aria-selected={selected}
                 tabIndex={index === activeIndex ? 0 : -1}
                 ref={(element) => { optionRefs.current[index] = element; }}

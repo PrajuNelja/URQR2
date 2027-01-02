@@ -5,9 +5,11 @@ import { UnselectedHotelPrompt } from "../components/UnselectedHotelPrompt";
 import {
   fetchHotelProfile,
   fetchHotelSettings,
+  fetchHotelTaxProfile,
   formatAdminApiError,
   updateHotelCore,
   updateHotelSettings,
+  updateHotelTaxProfile,
 } from "../lib/adminApi";
 import { adminQueryKeys } from "../lib/queryClient";
 import { useAdminAuthStore } from "../stores/adminAuthStore";
@@ -77,9 +79,20 @@ function PropertyConfigContent({ hotelId }: { hotelId: string }) {
     queryFn: () => fetchHotelSettings(hotelId),
   });
 
+  const taxProfileQuery = useQuery({
+    queryKey: adminQueryKeys.hotelTaxProfile(hotelId),
+    queryFn: () => fetchHotelTaxProfile(hotelId),
+  });
+
   const [draft, setDraft] = useState<ConfigDraft>({});
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [taxProfileDraft, setTaxProfileDraft] = useState<{
+    legalName?: string;
+    gstin?: string;
+    stateCode?: string;
+    registrationType?: "REGULAR" | "COMPOSITION" | "UNREGISTERED";
+  }>({});
   useAutoDismissNotice(savedNotice, () => setSavedNotice(null));
 
   const hotelName = draft.hotelName ?? profileQuery.data?.name ?? "";
@@ -109,6 +122,41 @@ function PropertyConfigContent({ hotelId }: { hotelId: string }) {
   const updateDraft = (patch: Partial<ConfigDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
   };
+
+  const taxLegalName = taxProfileDraft.legalName ?? taxProfileQuery.data?.legalName ?? hotelName;
+  const taxGstin = taxProfileDraft.gstin ?? taxProfileQuery.data?.gstin ?? "";
+  const taxStateCode = taxProfileDraft.stateCode ?? taxProfileQuery.data?.stateCode ?? "";
+  const taxRegistrationType =
+    taxProfileDraft.registrationType ?? taxProfileQuery.data?.registrationType ?? "UNREGISTERED";
+
+  const taxProfileMutation = useMutation({
+    mutationFn: async () => {
+      if (!taxLegalName.trim()) throw new Error("Legal name is required.");
+      if (!/^\d{2}$/.test(taxStateCode.trim())) {
+        throw new Error("State code must contain exactly two digits.");
+      }
+      const normalizedGstin = taxGstin.trim().toUpperCase();
+      if (
+        normalizedGstin &&
+        (!/^[0-9]{2}[A-Z0-9]{13}$/.test(normalizedGstin) ||
+          normalizedGstin.slice(0, 2) !== taxStateCode.trim())
+      ) {
+        throw new Error("Enter a valid GSTIN that begins with the selected state code.");
+      }
+      return updateHotelTaxProfile(hotelId, {
+        legalName: taxLegalName.trim(),
+        gstin: normalizedGstin,
+        stateCode: taxStateCode.trim(),
+        registrationType: taxRegistrationType,
+      });
+    },
+    onSuccess: () => {
+      setTaxProfileDraft({});
+      void queryClient.invalidateQueries({
+        queryKey: adminQueryKeys.hotelTaxProfile(hotelId),
+      });
+    },
+  });
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -183,7 +231,7 @@ function PropertyConfigContent({ hotelId }: { hotelId: string }) {
     saveMutation.mutate();
   };
 
-  const queryError = settingsQuery.error ?? profileQuery.error;
+  const queryError = settingsQuery.error ?? profileQuery.error ?? taxProfileQuery.error;
   const search = useAdminAuthStore((s) => s.globalSearch).trim().toLowerCase();
   const matchesTax =
     !search ||
@@ -341,6 +389,90 @@ function PropertyConfigContent({ hotelId }: { hotelId: string }) {
               placeholder="04:00:00"
               className="h-10 rounded-lg border border-[var(--urqr-border-strong)] bg-white px-3 text-sm font-mono"
             />
+          </div>
+        </section>
+
+        <section className="flex flex-col gap-3 rounded-lg border border-[var(--urqr-border)] p-4">
+          <div>
+            <h2 className="text-sm font-bold text-[var(--urqr-text)]">Legal Tax Registration</h2>
+            <p className="mt-1 text-xs text-[var(--urqr-text-secondary)]">
+              Invoices use this hotel’s legal identity and registration snapshot.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="tax-legal-name" className="text-xs font-semibold">Legal Name</label>
+              <input
+                id="tax-legal-name"
+                data-testid="tax-legal-name-input"
+                type="text"
+                maxLength={160}
+                value={taxLegalName}
+                onChange={(event) => setTaxProfileDraft((previous) => ({ ...previous, legalName: event.target.value }))}
+                className="h-10 rounded-lg border border-[var(--urqr-border-strong)] bg-white px-3 text-sm"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="tax-gstin" className="text-xs font-semibold">GSTIN (optional)</label>
+              <input
+                id="tax-gstin"
+                data-testid="tax-gstin-input"
+                type="text"
+                maxLength={15}
+                value={taxGstin}
+                onChange={(event) => setTaxProfileDraft((previous) => ({ ...previous, gstin: event.target.value.toUpperCase() }))}
+                className="h-10 rounded-lg border border-[var(--urqr-border-strong)] bg-white px-3 text-sm font-mono uppercase"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="tax-state-code" className="text-xs font-semibold">Supplier State Code</label>
+              <input
+                id="tax-state-code"
+                data-testid="tax-state-code-input"
+                type="text"
+                inputMode="numeric"
+                maxLength={2}
+                value={taxStateCode}
+                onChange={(event) => setTaxProfileDraft((previous) => ({ ...previous, stateCode: event.target.value.replace(/\D/g, "").slice(0, 2) }))}
+                placeholder="e.g. 27"
+                className="h-10 rounded-lg border border-[var(--urqr-border-strong)] bg-white px-3 text-sm font-mono"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="tax-registration-type" className="text-xs font-semibold">Registration Type</label>
+              <select
+                id="tax-registration-type"
+                data-testid="tax-registration-type-select"
+                value={taxRegistrationType}
+                onChange={(event) => setTaxProfileDraft((previous) => ({ ...previous, registrationType: event.target.value as typeof taxRegistrationType }))}
+                className="h-10 rounded-lg border border-[var(--urqr-border-strong)] bg-white px-3 text-sm"
+              >
+                <option value="REGULAR">Regular GST registration</option>
+                <option value="COMPOSITION">Composition</option>
+                <option value="UNREGISTERED">Unregistered</option>
+              </select>
+            </div>
+          </div>
+          {taxProfileMutation.error && (
+            <p role="alert" data-testid="tax-profile-error" className="text-xs font-semibold text-[var(--urqr-error)]">
+              {formatAdminApiError(taxProfileMutation.error, "Failed to save tax registration.")}
+            </p>
+          )}
+          {taxProfileMutation.isSuccess && (
+            <p role="status" data-testid="tax-profile-saved" className="text-xs font-semibold text-[var(--urqr-success)]">
+              Legal tax registration saved.
+            </p>
+          )}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              data-testid="save-tax-profile-btn"
+              disabled={taxProfileMutation.isPending || taxProfileQuery.isLoading}
+              onClick={() => taxProfileMutation.mutate()}
+              className="h-9 rounded-lg border border-[var(--urqr-primary)] px-4 text-xs font-bold text-[var(--urqr-primary)] cursor-pointer disabled:opacity-60"
+            >
+              {taxProfileMutation.isPending ? "Saving..." : "Save Tax Registration"}
+            </button>
           </div>
         </section>
 

@@ -88,6 +88,8 @@ export interface BridgeState {
   status: BridgeConnectionStatus;
   isOnline: boolean;
   printerStatus: BridgePrinterStatus | null;
+  pendingJobs?: number | null;
+  oldestPendingAgeSeconds?: number | null;
   latencyMs: number;
   lastHeartbeat: number | null;
   reconnectAttempts: number;
@@ -101,12 +103,16 @@ type BridgeEvent =
       event: "pong";
       timestamp?: number;
       status: string;
+      pendingJobs?: number;
+      oldestPendingAgeSeconds?: number;
     }
   | {
       event: "printer_status";
       status: string;
       message?: string;
       timestamp?: number;
+      pendingJobs?: number;
+      oldestPendingAgeSeconds?: number;
     }
   | BridgePrintResponse;
 
@@ -228,6 +234,8 @@ export class BridgeWebSocketClient {
     status: "DISCONNECTED",
     isOnline: false,
     printerStatus: null,
+    pendingJobs: null,
+    oldestPendingAgeSeconds: null,
     latencyMs: 0,
     lastHeartbeat: null,
     reconnectAttempts: 0,
@@ -422,6 +430,13 @@ export class BridgeWebSocketClient {
               value.event === "pong"
             ) {
               this.state.lastHeartbeat = Date.now();
+              if (Number.isInteger(value.pendingJobs) && value.pendingJobs! >= 0) {
+                this.state.pendingJobs = value.pendingJobs!;
+              }
+              if (Number.isInteger(value.oldestPendingAgeSeconds) &&
+                  value.oldestPendingAgeSeconds! >= 0) {
+                this.state.oldestPendingAgeSeconds = value.oldestPendingAgeSeconds!;
+              }
 
               if (this.lastPingSentAt !== null) {
                 this.state.latencyMs = Math.max(
@@ -456,6 +471,13 @@ export class BridgeWebSocketClient {
                   normalizePrinterStatus(
                     value.status,
                   ),
+                ...(Number.isInteger(value.pendingJobs) && value.pendingJobs! >= 0
+                  ? { pendingJobs: value.pendingJobs }
+                  : {}),
+                ...(Number.isInteger(value.oldestPendingAgeSeconds) &&
+                    value.oldestPendingAgeSeconds! >= 0
+                  ? { oldestPendingAgeSeconds: value.oldestPendingAgeSeconds }
+                  : {}),
 
                 lastMessage:
                   value.message ?? value.status,

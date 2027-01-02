@@ -175,6 +175,8 @@ export const DeviceHeartbeatSchema = z.object({
   bridgeOnline: z.boolean(),
   bridgeStatus: BridgeHealthStatusSchema.nullable().optional(),
   printerStatus: PrinterHealthStatusSchema.nullable().optional(),
+  pendingJobs: z.number().int().min(0).max(1000).nullable().optional(),
+  oldestPendingAgeSeconds: z.number().int().min(0).nullable().optional(),
   appVersion: z.string().max(64).nullable().optional(),
   latencyMs: z.number().int().nonnegative().nullable().optional(),
   lastSeenAt: z.string().min(1).nullable().optional(),

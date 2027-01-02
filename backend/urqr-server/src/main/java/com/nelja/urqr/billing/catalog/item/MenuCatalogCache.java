@@ -65,7 +65,8 @@ public class MenuCatalogCache {
                 .map(item -> new CatalogProductDto(item.getId(), item.getCategoryId(), item.getName(),
                         item.getPrice(), item.isAvailable(), item.getDiscountPercent(), item.getCgstRate(),
                         item.getSgstRate(), item.getVatRate(), item.getKitchenStation(), item.getImageUrl(),
-                        item.isVegetarian(), item.getDietaryType()))
+                        item.isVegetarian(), item.getDietaryType(), item.getHsnSac(), item.getTaxClassification(),
+                        item.getTaxDataStatus()))
                 .toList();
         try {
             redis.opsForValue().set(key, objectMapper.writeValueAsString(catalog), TTL);

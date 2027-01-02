@@ -39,10 +39,14 @@ public class PlatformTelemetryService {
                            AS pending_count,
                        count(*) FILTER (WHERE state IN ('PENDING', 'PROCESSING') AND last_error IS NOT NULL)
                            AS failed_count,
-                       count(*) FILTER (WHERE state = 'DEAD') AS dead_count
+                       count(*) FILTER (WHERE state = 'DEAD') AS dead_count,
+                       COALESCE(MAX(EXTRACT(EPOCH FROM (clock_timestamp() - created_at)))
+                           FILTER (WHERE state IN ('PENDING', 'PROCESSING')), 0)::bigint
+                           AS oldest_pending_age_seconds
                   FROM outbox_events
                 """, (rs, row) -> new OutboxCounts(
-                rs.getLong("pending_count"), rs.getLong("failed_count"), rs.getLong("dead_count")));
+                rs.getLong("pending_count"), rs.getLong("failed_count"), rs.getLong("dead_count"),
+                rs.getLong("oldest_pending_age_seconds")));
         List<HotelDeviceCounts> hotels = jdbc.query("""
                 SELECT hotel.id AS hotel_id,
                        count(device.id) FILTER (
@@ -50,13 +54,21 @@ public class PlatformTelemetryService {
                              AND device.bridge_online) AS online_devices,
                        count(device.id) FILTER (
                            WHERE device.last_seen_at < clock_timestamp() - interval '2 minutes'
-                              OR NOT device.bridge_online) AS offline_devices
+                              OR NOT device.bridge_online) AS offline_devices,
+                       count(device.id) FILTER (
+                           WHERE device.printer_status IN ('PAPER_OUT', 'PRINTER_OFFLINE', 'PRINT_ERROR'))
+                           AS printer_issue_devices,
+                       COALESCE(sum(device.pending_jobs), 0) AS pending_print_jobs,
+                       COALESCE(max(device.oldest_pending_age_seconds)
+                           FILTER (WHERE device.pending_jobs > 0), 0) AS oldest_pending_print_age_seconds
                   FROM hotel
                   LEFT JOIN device_heartbeat device ON device.hotel_id = hotel.id
                  GROUP BY hotel.id
                  ORDER BY hotel.id
                 """, (rs, row) -> new HotelDeviceCounts(
-                rs.getString("hotel_id"), rs.getLong("online_devices"), rs.getLong("offline_devices")));
+                rs.getString("hotel_id"), rs.getLong("online_devices"), rs.getLong("offline_devices"),
+                rs.getLong("printer_issue_devices"), rs.getLong("pending_print_jobs"),
+                rs.getLong("oldest_pending_print_age_seconds")));
         BridgeCounts bridges = jdbc.queryForObject("""
                 SELECT count(*) FILTER (
                            WHERE bridge_online
@@ -65,12 +77,13 @@ public class PlatformTelemetryService {
                            WHERE NOT bridge_online
                               OR last_seen_at < clock_timestamp() - interval '2 minutes') AS offline_count
                   FROM device_heartbeat
-                 WHERE upper(device_type) = 'BRIDGE'
+                 WHERE upper(device_type) IN ('BRIDGE', 'PRINTER_BRIDGE') OR bridge_status IS NOT NULL
                 """, (rs, row) -> new BridgeCounts(rs.getLong("online_count"), rs.getLong("offline_count")));
         long hotelsOnline = hotels.stream().filter(hotel -> hotel.onlineDevices() > 0).count();
         String centrifugoStatus = centrifugoHealth.health().getStatus().getCode();
         return new Telemetry(outbox.pending(), outbox.failed(), outbox.deadLetter(),
-                hotelsOnline, bridges.online(), bridges.offline(), centrifugoStatus, hotels);
+                outbox.oldestPendingAgeSeconds(), hotelsOnline, bridges.online(), bridges.offline(),
+                centrifugoStatus, hotels);
     }
 
     @Transactional
@@ -97,18 +110,21 @@ public class PlatformTelemetryService {
         if (nextAttempt == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Outbox event could not be reset");
         }
+        String actor = actorId == null || actorId.isBlank() ? "unknown" : actorId.trim();
         audit.recordSystem(event.hotelId(), "OUTBOX_EVENT_RETRIED", "OutboxEvent", eventId.toString(),
-                "attempts reset to 0");
+                "actor=" + actor + "; attempts reset to 0");
         return new RetryResponse(eventId, event.hotelId(), "PENDING", 0, nextAttempt.toInstant());
     }
 
-    private record OutboxCounts(long pending, long failed, long deadLetter) { }
+    private record OutboxCounts(long pending, long failed, long deadLetter, long oldestPendingAgeSeconds) { }
     private record BridgeCounts(long online, long offline) { }
     private record EventForRetry(String hotelId, String state) { }
 
-    public record HotelDeviceCounts(String hotelId, long onlineDevices, long offlineDevices) { }
+    public record HotelDeviceCounts(String hotelId, long onlineDevices, long offlineDevices,
+            long printerIssueDevices, long pendingPrintJobs, long oldestPendingPrintAgeSeconds) { }
     public record Telemetry(long pendingOutbox, long failedOutbox, long deadLetterOutbox,
-            long hotelsOnline, long bridgesOnline, long bridgesOffline, String centrifugoStatus,
+            long oldestPendingAgeSeconds, long hotelsOnline, long bridgesOnline, long bridgesOffline,
+            String centrifugoStatus,
             List<HotelDeviceCounts> hotelDevices) { }
     public record RetryResponse(UUID eventId, String hotelId, String state, int attempts, Instant nextAttemptAt) { }
 }

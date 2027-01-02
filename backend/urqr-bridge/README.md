@@ -30,7 +30,7 @@ curl http://localhost:9090/health
 
 ## Offline printer recovery
 
-The bridge keeps `/health` as a process liveness check. `/ready` returns `503` while the printer is disconnected, and `/status` reports `printerConnected` and `pendingJobs` so the manager POS can show the degraded state. WebSocket clients also receive `PRINTER_OFFLINE` / `PRINTER_READY` status events with the pending queue count.
+The bridge keeps `/health` as a process liveness check. `/ready` returns `503` while the printer is disconnected, and `/status` reports `printerConnected`, `pendingJobs`, and `oldestPendingAgeSeconds`. WebSocket status and ping responses carry the same queue metrics, which the POS forwards in its device heartbeat for platform telemetry.
 
 If a print cannot reach the printer, the bridge stores the ESC/POS job in its local durable spool and replies with `success: false`, `queued: true`, and a `queueId`. It retries queued jobs after reconnect and after a restart. A pending job is deduplicated by order ID until it is delivered. Do not send a manual reprint while `pendingJobs` is nonzero; ESC/POS over raw TCP has no printer acknowledgement, so an interrupted write can leave an uncertain partial receipt.
 
@@ -40,7 +40,7 @@ On Windows, the installer stores jobs under `%ProgramData%\URQR Bridge\spool`, l
 The POS frontend connects to `ws://127.0.0.1:9101/ws` (loopback origins only). Supported actions:
 - `{"action":"ping"}` → `{"event":"pong","timestamp":...,"status":"PRINTER_READY"}`
 - `{"action":"print", ...}` / `{"action":"reprint", ...}` → ESC/POS receipt print (`openCashDrawer: true` kicks drawer on `CASH`, `false` for `UPI`/`CARD`/reprints)
-- `{"action":"table_qr","scheme":"http","host":"localhost:4174","hotelCode":"...","tableCode":"T04","qrToken":"...","hotelName":"..."}` → ESC/POS Table QR sticker print
+- `{"action":"table_qr","qrUrl":"https://.../h/.../t/T04?qr_token=...","tableCode":"T04","hotelName":"..."}` → ESC/POS Table QR sticker print; the signed URL is encoded in the QR symbol and omitted from human-readable print text. The legacy `scheme`/`host`/`hotelCode` form must include `qrToken`.
 
 ## Make targets
 ```bash

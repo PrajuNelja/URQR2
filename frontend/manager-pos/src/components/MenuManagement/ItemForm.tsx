@@ -25,13 +25,14 @@ import {
   type ItemFormCategory,
   type ItemFormInitialValues,
   type ItemFormSubmitPayload,
+  type ItemTaxClassification,
 } from "./menuItemForm.utils";
 import { KITCHEN_STATION_OPTIONS } from "../../pages/Table_Management/Types/staff";
 
 export interface ItemFormProps {
   initialValues?: ItemFormInitialValues;
   categories: ItemFormCategory[];
-  stationOptions?: ReadonlyArray<{ value: string; label: string }>;
+  stationOptions?: ReadonlyArray<{ value: string; label: string; disabled?: boolean }>;
   onSubmit: (payload: ItemFormSubmitPayload) => void | Promise<void>;
   onCancel: () => void;
   /** Optional modal control: when boolean is provided, wraps the form in `PopupModal`. */
@@ -98,6 +99,15 @@ function clearZeroOnFocus(
   }
 }
 
+function resolveInitialTaxClassification(
+  values?: ItemFormInitialValues,
+): ItemTaxClassification {
+  if (values?.taxClassification) return values.taxClassification;
+  if ((values?.vatRate ?? 0) > 0) return "VAT";
+  if ((values?.cgstRate ?? 0) > 0 || (values?.sgstRate ?? 0) > 0) return "GST";
+  return "UNKNOWN";
+}
+
 function createItemFormSchema(validCategoryIds: string[]) {
   return z.object({
     name: z
@@ -115,6 +125,9 @@ function createItemFormSchema(validCategoryIds: string[]) {
       .max(160, "Item name must be 160 characters or fewer."),
     canonicalSku: z.string().trim().max(64, "Canonical SKU must be 64 characters or fewer.")
       .regex(/^$|^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, "Use letters, numbers, dots, underscores, or hyphens."),
+    hsnSac: z.string().trim().max(8, "HSN/SAC must be 8 digits or fewer.")
+      .regex(/^$|^[0-9]{4,8}$/, "Enter 4 to 8 digits for HSN/SAC."),
+    taxClassification: z.enum(["GST", "VAT", "EXEMPT", "UNKNOWN"]),
     priceInr: z
       .string()
       .trim()
@@ -185,6 +198,7 @@ type FieldErrors = Partial<
   Record<
     | "name"
     | "canonicalSku"
+    | "hsnSac"
     | "priceInr"
     | "gstPercent"
     | "cgstRate"
@@ -224,6 +238,10 @@ export function ItemForm({
   const [prevInitialValues, setPrevInitialValues] = useState(initialValues);
   const [name, setName] = useState(initialValues?.name ?? "");
   const [canonicalSku, setCanonicalSku] = useState(initialValues?.canonicalSku ?? "");
+  const [hsnSac, setHsnSac] = useState(initialValues?.hsnSac ?? "");
+  const [taxClassification, setTaxClassification] = useState<ItemTaxClassification>(
+    resolveInitialTaxClassification(initialValues),
+  );
   const [priceInr, setPriceInr] = useState(
     initialPricePaise !== undefined ? paiseToINRInput(initialPricePaise) : ""
   );
@@ -281,6 +299,8 @@ export function ItemForm({
     const nextGst = resolveInitialGst(initialValues);
     setName(initialValues?.name ?? "");
     setCanonicalSku(initialValues?.canonicalSku ?? "");
+    setHsnSac(initialValues?.hsnSac ?? "");
+    setTaxClassification(resolveInitialTaxClassification(initialValues));
     setPriceInr(nextPaise !== undefined ? paiseToINRInput(nextPaise) : "");
     setGstPercent(nextGst);
     setCgstRate(resolveInitialTaxRate(initialValues?.cgstRate, nextGst));
@@ -363,10 +383,19 @@ export function ItemForm({
     if (isPending || submittingRef.current) return;
 
     setSubmitError(null);
+    if (kitchenStationSelectOptions.some((option) =>
+      option.value === (kitchenStation || "ALL") && option.disabled
+    )) {
+      setSubmitError("This kitchen station is not included in the hotel's plan. Choose an available station to save.");
+      return;
+    }
 
     const schema = createItemFormSchema(categoryOptions.map((c) => c.value));
     const result = schema.safeParse({
       name,
+      canonicalSku,
+      hsnSac,
+      taxClassification,
       priceInr,
       gstPercent,
       cgstRate,
@@ -447,7 +476,13 @@ export function ItemForm({
       await Promise.resolve(
         onSubmit({
           name: result.data.name,
-          canonicalSku: result.data.canonicalSku.trim(),
+          ...(result.data.canonicalSku.trim()
+            ? { canonicalSku: result.data.canonicalSku.trim() }
+            : {}),
+          hsnSac: result.data.hsnSac.trim(),
+          taxClassification: result.data.taxClassification,
+          taxDataStatus:
+            result.data.taxClassification === "UNKNOWN" ? "MISSING" : "RECORDED",
           pricePaise,
           gstPercent: Number(result.data.gstPercent) as AllowedGstRate,
           ...(isReference
@@ -521,7 +556,7 @@ export function ItemForm({
     value: string;
     onChange: (next: string) => void;
     error?: string;
-    options: ReadonlyArray<{ value: string; label: string }>;
+    options: ReadonlyArray<{ value: string; label: string; disabled?: boolean }>;
     compact?: boolean;
     selectClassName?: string;
   }) => (
@@ -548,7 +583,7 @@ export function ItemForm({
           .join(" ")}
       >
         {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
+          <option key={opt.value} value={opt.value} disabled={opt.disabled}>
             {opt.label}
           </option>
         ))}
@@ -590,7 +625,7 @@ export function ItemForm({
     if (!current || stationOptions.some((opt) => opt.value === current)) {
       return [...stationOptions];
     }
-    return [...stationOptions, { value: current, label: current }];
+    return [...stationOptions, { value: current, label: current + " · unavailable", disabled: true }];
   }, [stationOptions, kitchenStation]);
 
   const availabilityControl = (
@@ -940,6 +975,58 @@ export function ItemForm({
         disabled={isPending}
       />
 
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <InputField
+          label="HSN / SAC (optional)"
+          name="hsnSac"
+          value={hsnSac}
+          onChange={(event) => {
+            setHsnSac(event.target.value);
+            if (fieldErrors.hsnSac) {
+              setFieldErrors((previous) => ({ ...previous, hsnSac: undefined }));
+            }
+          }}
+          placeholder="e.g. 996331"
+          maxLength={8}
+          error={fieldErrors.hsnSac}
+          disabled={isPending}
+        />
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor="item-tax-classification" className={FIELD_LABEL}>
+            Tax Classification
+          </label>
+          <select
+            id="item-tax-classification"
+            name="taxClassification"
+            data-testid="item-tax-classification"
+            value={taxClassification}
+            onChange={(event) => {
+              const next = event.target.value as ItemTaxClassification;
+              setTaxClassification(next);
+              if (next === "EXEMPT") {
+                setGstPercent("0");
+                setCgstRate("0");
+                setSgstRate("0");
+                setVatRate("0");
+              } else if (next === "VAT") {
+                setGstPercent("0");
+                setCgstRate("0");
+                setSgstRate("0");
+              } else if (next === "GST") {
+                setVatRate("0");
+              }
+            }}
+            disabled={isPending}
+            className={`${INPUT_BASE} ${INPUT_SIZES.sm} ${INPUT_VARIANTS.default} !rounded-xl !border-[#E4D8C3] dark:!border-[#8B5E3C]`}
+          >
+            <option value="UNKNOWN">Unknown (needs review)</option>
+            <option value="GST">GST</option>
+            <option value="VAT">VAT</option>
+            <option value="EXEMPT">Exempt / tax-free</option>
+          </select>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6 items-start">
         <div className="min-w-0">
           {renderSelectField({
@@ -1214,6 +1301,58 @@ export function ItemForm({
         error={fieldErrors.canonicalSku}
         disabled={isPending}
       />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <InputField
+          label="HSN / SAC (optional)"
+          name="hsnSac"
+          value={hsnSac}
+          onChange={(event) => {
+            setHsnSac(event.target.value);
+            if (fieldErrors.hsnSac) {
+              setFieldErrors((previous) => ({ ...previous, hsnSac: undefined }));
+            }
+          }}
+          placeholder="e.g. 996331"
+          maxLength={8}
+          error={fieldErrors.hsnSac}
+          disabled={isPending}
+        />
+        <div className="flex min-w-0 flex-col gap-1">
+          <label htmlFor="item-tax-classification" className={FIELD_LABEL}>
+            Tax Classification
+          </label>
+          <select
+            id="item-tax-classification"
+            name="taxClassification"
+            data-testid="item-tax-classification"
+            value={taxClassification}
+            onChange={(event) => {
+              const next = event.target.value as ItemTaxClassification;
+              setTaxClassification(next);
+              if (next === "EXEMPT") {
+                setGstPercent("0");
+                setCgstRate("0");
+                setSgstRate("0");
+                setVatRate("0");
+              } else if (next === "VAT") {
+                setGstPercent("0");
+                setCgstRate("0");
+                setSgstRate("0");
+              } else if (next === "GST") {
+                setVatRate("0");
+              }
+            }}
+            disabled={isPending}
+            className={`${INPUT_BASE} ${INPUT_SIZES.md} ${INPUT_VARIANTS.default}`}
+          >
+            <option value="UNKNOWN">Unknown (needs review)</option>
+            <option value="GST">GST</option>
+            <option value="VAT">VAT</option>
+            <option value="EXEMPT">Exempt / tax-free</option>
+          </select>
+        </div>
+      </div>
 
       {/* Category & Price (₹) — matching specification order */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6 items-start">

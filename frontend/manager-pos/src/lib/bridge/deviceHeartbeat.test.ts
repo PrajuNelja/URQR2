@@ -57,6 +57,8 @@ describe("V2: 30s device heartbeat reporter (POST /api/v1/devices/heartbeat)", (
       status: "CONNECTED",
       isOnline: true,
       printerStatus: "PRINTER_READY",
+      pendingJobs: 3,
+      oldestPendingAgeSeconds: 95,
       latencyMs: 18.4,
       lastHeartbeat: Date.now(),
       reconnectAttempts: 0,
@@ -68,6 +70,8 @@ describe("V2: 30s device heartbeat reporter (POST /api/v1/devices/heartbeat)", (
     expect(parsed.bridgeOnline).toBe(true);
     expect(parsed.bridgeStatus).toBe("ONLINE");
     expect(parsed.printerStatus).toBe("PRINTER_READY");
+    expect(parsed.pendingJobs).toBe(3);
+    expect(parsed.oldestPendingAgeSeconds).toBe(95);
     expect(parsed.latencyMs).toBe(18);
   });
 

@@ -8,6 +8,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -39,7 +41,9 @@ public class DeviceController {
             @Valid @RequestBody HeartbeatRequest request) {
         return devices.heartbeat(currentHotel.hotelId(jwt), new DeviceService.HeartbeatInput(
                 request.deviceType().trim().toUpperCase(java.util.Locale.ROOT), request.label().trim(),
-                request.bridgeOnline(), request.appVersion() == null ? null : request.appVersion().trim()));
+                request.bridgeOnline(), request.appVersion() == null ? null : request.appVersion().trim(),
+                request.bridgeStatus(), request.printerStatus(), request.latencyMs(),
+                request.pendingJobs(), request.oldestPendingAgeSeconds()));
     }
 
     @GetMapping
@@ -55,5 +59,11 @@ public class DeviceController {
             @NotBlank @Size(max = 32) @Pattern(regexp = "[A-Za-z][A-Za-z0-9_-]*") String deviceType,
             @NotBlank @Size(max = 80) String label,
             @NotNull Boolean bridgeOnline,
-            @Size(max = 64) String appVersion) { }
+            @Size(max = 64) String appVersion,
+            @Pattern(regexp = "ONLINE|OFFLINE|DEGRADED|UNKNOWN") String bridgeStatus,
+            @Pattern(regexp = "PRINTER_READY|PAPER_OUT|PRINTER_OFFLINE|PRINTING|PRINT_ERROR|UNKNOWN")
+            String printerStatus,
+            @Min(0) @Max(120000) Integer latencyMs,
+            @Min(0) @Max(1000) Integer pendingJobs,
+            @Min(0) Integer oldestPendingAgeSeconds) { }
 }

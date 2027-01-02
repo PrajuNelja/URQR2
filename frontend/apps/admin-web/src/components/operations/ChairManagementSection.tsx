@@ -617,7 +617,6 @@ export function ChairManagementSection({
               </p>
             )}
             {chairs.map((chair) => {
-              const displayQrUrl = qrUrlsByCode[chair.chairCode] ?? chair.qrUrl;
               const derivedSection =
                 chair.section ??
                 (chair.chairCode.length >= 4 ? chair.chairCode.slice(3, 4) : "");
@@ -640,11 +639,6 @@ export function ChairManagementSection({
                         </span>
                       )}
                     </p>
-                    {displayQrUrl && (
-                      <p className="text-xs font-mono text-[var(--urqr-text-muted)] break-all">
-                        {displayQrUrl}
-                      </p>
-                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -769,19 +763,19 @@ export function ChairManagementSection({
                     <svg
                       width="180"
                       height="180"
-                      viewBox={`0 0 ${matrixSize} ${matrixSize}`}
+                      viewBox={`0 0 ${matrixSize + 8} ${matrixSize + 8}`}
                       shapeRendering="crispEdges"
                       role="img"
                       aria-label={`QR code for ${viewingQrChair.chairCode}`}
                     >
-                      <rect width={matrixSize} height={matrixSize} fill="#FFFFFF" />
+                      <rect width={matrixSize + 8} height={matrixSize + 8} fill="#FFFFFF" />
                       {matrix.map((row, r) =>
                         row.map((filled, c) =>
                           filled ? (
                             <rect
                               key={`${r}-${c}`}
-                              x={c}
-                              y={r}
+                              x={c + 4}
+                              y={r + 4}
                               width="1"
                               height="1"
                               fill="#3B2A1E"
@@ -791,9 +785,6 @@ export function ChairManagementSection({
                       )}
                     </svg>
                   </div>
-                  <p className="text-[11px] font-mono text-[var(--urqr-text-muted)] break-all">
-                    {url}
-                  </p>
                 </>
               ) : (
                 <p className="py-4 text-xs text-[var(--urqr-text-secondary)]">

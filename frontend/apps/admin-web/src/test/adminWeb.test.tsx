@@ -446,21 +446,20 @@ describe("V3: 5-Layer Master Admin Panel (admin-web + MSW)", () => {
 
     // Open Batch QR Sticker PDF/SVG Sheet
     fireEvent.click(screen.getByTestId("open-batch-qr-sheet-btn"));
-    await waitFor(() => {
-      expect(screen.getByTestId("batch-qr-sheet-modal")).toBeTruthy();
-    });
-    expect(screen.getByTestId("batch-qr-card-GRAA1").textContent).toContain(
-      "chair=GRAA1&qr_token=",
-    );
+    const card = await screen.findByTestId("batch-qr-card-GRAA1");
+    expect(card.querySelector('svg[aria-label="QR code for GRAA1"]')).toBeTruthy();
+    expect(card.textContent).not.toMatch(/https?:|qr_token=/);
 
     fireEvent.click(screen.getByTestId("download-qr-svg-btn"));
     expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("batch-qr-export-notice").textContent).toContain(
-      "SVG sticker sheet",
+      "Exported sticker sheet for 1 chair",
     );
 
     fireEvent.click(screen.getByTestId("export-qr-pdf-btn"));
-    expect(printSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("qr-print-manifest").textContent).toContain("Chair manifest: GRAA1");
+    expect(screen.queryByTestId("qr-manifest-diff")).toBeNull();
     expect(screen.getByTestId("device-health-table").textContent).toContain(
       "Counter POS 1",
     );
@@ -654,7 +653,7 @@ describe("V3: 5-Layer Master Admin Panel (admin-web + MSW)", () => {
     expect(screen.queryByTestId("menu-item-row-MENU-1")).toBeNull();
   });
 
-  it("V10: shows line-numbered CSV validation errors before upload, renders welcome QR URLs synced with rotation, and highlights stale devices > 2m", async () => {
+  it("V10: shows line-numbered CSV errors, updates the QR image after rotation, and highlights stale devices > 2m", async () => {
     useAdminAuthStore.getState().setAuth({
       accessToken: "mgr-jwt",
       role: "MANAGER",
@@ -700,25 +699,22 @@ describe("V3: 5-Layer Master Admin Panel (admin-web + MSW)", () => {
       "STALE (> 2m)",
     );
 
-    // Batch QR stickers show chair QR URLs
+    // The signed URL belongs in the QR image only.
     fireEvent.click(screen.getByTestId("open-batch-qr-sheet-btn"));
-    await waitFor(() => {
-      expect(screen.getByTestId("batch-qr-card-GRAA1").textContent).toContain(
-        "http://localhost:5174/?chair=GRAA1&qr_token=tok-1",
-      );
-    });
+    const original = await screen.findByRole("img", { name: "QR code for GRAA1" });
+    const originalPattern = original.innerHTML;
+    expect(screen.getByTestId("batch-qr-sheet-modal").textContent).not.toContain("qr_token=");
 
-    // Close modal, rotate QR on GRAA1 (with confirmation modal), verify updated token displayed
     fireEvent.click(screen.getByLabelText("Close batch QR modal"));
     fireEvent.click(screen.getByTestId("rotate-chair-qr-btn-GRAA1"));
     expect(screen.getByTestId("chair-confirm-modal")).toBeTruthy();
     fireEvent.click(screen.getByTestId("confirm-action-btn"));
 
-    await waitFor(() => {
-      expect(screen.getByTestId("ops-chair-row-GRAA1").textContent).toContain(
-        "qr_token=rotated",
-      );
-    });
+    await screen.findByText("Rotated QR code for GRAA1.");
+    fireEvent.click(screen.getByTestId("view-chair-qr-btn-GRAA1"));
+    const rotated = screen.getByRole("img", { name: "QR code for GRAA1" });
+    expect(rotated.innerHTML).not.toEqual(originalPattern);
+    expect(screen.getByTestId("view-chair-qr-modal").textContent).not.toContain("qr_token=");
   });
 
   it("supports Property Owner (PROPERTY_ADMIN) login and multi-hotel switcher", async () => {

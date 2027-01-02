@@ -15,6 +15,7 @@ coverage/
 *.tsbuildinfo
 
 # Environment and secrets
+/e2e/TEST_ACCOUNTS.md
 .env
 .env.*
 !.env.example

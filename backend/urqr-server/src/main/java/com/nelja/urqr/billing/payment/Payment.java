@@ -56,6 +56,9 @@ public class Payment {
     @Column(name = "refund_status", nullable = false, length = 20)
     private RefundStatus refundStatus = RefundStatus.NONE;
 
+    @Column(name = "refunded_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedAmount = BigDecimal.ZERO.setScale(2);
+
     @Column(name = "refunded_at")
     private Instant refundedAt;
 
@@ -82,14 +85,22 @@ public class Payment {
     public BigDecimal getAmount() { return amount; }
     public String getReferenceNo() { return referenceNo; }
     public RefundStatus getRefundStatus() { return refundStatus; }
+    public BigDecimal getRefundedAmount() { return refundedAmount; }
     public Instant getRefundedAt() { return refundedAt; }
     public Instant getCreatedAt() { return createdAt; }
 
     public void markRefunded(Instant at) {
-        if (refundStatus != RefundStatus.NONE) {
-            throw new IllegalStateException("Payment has already been refunded");
+        refund(amount.subtract(refundedAmount), at);
+    }
+
+    public void refund(BigDecimal refundAmount, Instant at) {
+        if (refundAmount == null || refundAmount.signum() <= 0
+                || refundedAmount.add(refundAmount).compareTo(amount) > 0) {
+            throw new IllegalArgumentException("Refund must be positive and cannot exceed the remaining payment");
         }
-        refundStatus = RefundStatus.REFUNDED;
+        refundedAmount = refundedAmount.add(refundAmount).setScale(2);
+        refundStatus = refundedAmount.compareTo(amount) == 0
+                ? RefundStatus.REFUNDED : RefundStatus.PARTIALLY_REFUNDED;
         refundedAt = at;
     }
 }

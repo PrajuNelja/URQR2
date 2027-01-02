@@ -73,17 +73,23 @@ export function SaasBillingPage() {
   const selectedHotels = hotelOptions
     .filter((hotel) => selectedHotelIds.includes(hotel.hotelId));
   const maxHotelsReached = activePlan?.maxHotels != null && selectedHotelIds.length > activePlan.maxHotels;
+  const defaultStationCodes = (hotel: (typeof hotelOptions)[number]) => {
+    const editingCurrentPlan = current?.planCode === activePlan?.planCode && hotel.includedInPlan;
+    return hotel.activeStationOptions
+      .filter((station) => !editingCurrentPlan || station.includedInPlan)
+      .map((station) => station.code);
+  };
   const stationSelectionProblems = selectedHotels.flatMap((hotel) => {
     if (!includesKitchen) return [];
-    const selected = selectedStationCodes[hotel.hotelId] ?? hotel.activeStationOptions.map((station) => station.code);
+    const selected = selectedStationCodes[hotel.hotelId] ?? defaultStationCodes(hotel);
     const activeCodes = hotel.activeStationOptions.map((station) => station.code);
     const overLimit = activePlan?.maxActiveStationsPerHotel != null
       && selected.length > activePlan.maxActiveStationsPerHotel;
-    const selectionDiffersFromActive = activeCodes.length !== selected.length
-      || activeCodes.some((code) => !selected.includes(code));
+    const staleSelection = selected.some((code) => !activeCodes.includes(code));
     return [
+      ...(selected.length === 0 ? [`${hotel.hotelName} needs at least one selected kitchen station.`] : []),
       ...(overLimit ? [`${hotel.hotelName} has more selected stations than the plan allows.`] : []),
-      ...(selectionDiffersFromActive ? [`${hotel.hotelName} has unselected active stations. Deactivate those stations safely before submitting.`] : []),
+      ...(staleSelection ? [`${hotel.hotelName} has a station selection that is no longer active. Refresh the page and review it again.`] : []),
     ];
   });
   const activationRequest = billingQuery.data?.latestPlanActivationRequest ?? null;
@@ -110,7 +116,7 @@ export function SaasBillingPage() {
         billingInterval: interval,
         hotelSelections: selectedHotels.map((hotel) => ({
           hotelId: hotel.hotelId,
-          stationCodes: includesKitchen ? selectedStationCodes[hotel.hotelId] ?? hotel.activeStationOptions.map((station) => station.code) : [],
+          stationCodes: includesKitchen ? selectedStationCodes[hotel.hotelId] ?? defaultStationCodes(hotel) : [],
         })),
       });
     },
@@ -347,19 +353,21 @@ export function SaasBillingPage() {
                     <span className="mb-2 block text-xs font-bold">Active kitchen stations {activePlan.maxActiveStationsPerHotel == null ? "(unlimited)" : `(up to ${activePlan.maxActiveStationsPerHotel})`}</span>
                     {hotel.activeStationOptions.length === 0 ? <span className="text-xs text-(--urqr-text-muted)">No active kitchen stations are configured.</span> : <span className="grid gap-1.5 sm:grid-cols-2">
                       {hotel.activeStationOptions.map((station) => {
-                        const codes = selectedStationCodes[hotel.hotelId] ?? hotel.activeStationOptions.map((item) => item.code);
+                        const codes = selectedStationCodes[hotel.hotelId] ?? defaultStationCodes(hotel);
                         const checked = codes.includes(station.code);
                         const stationCapReached = activePlan.maxActiveStationsPerHotel != null && codes.length >= activePlan.maxActiveStationsPerHotel;
                         return <span key={station.code} className="flex items-center gap-2 rounded-md bg-white px-2 py-1.5 text-xs">
                           <input type="checkbox" checked={checked} disabled={!checked && stationCapReached} onChange={(event) => toggleStation(hotel.hotelId, station.code, event.target.checked)} className="accent-(--urqr-primary)" />
-                          {station.label}
+                          <span>{station.label}{current?.planCode === activePlan.planCode && hotel.includedInPlan
+                            ? station.includedInPlan ? " · Included" : " · Excluded from new work"
+                            : ""}</span>
                         </span>;
                       })}
                     </span>}
                     {(() => {
-                      const codes = selectedStationCodes[hotel.hotelId] ?? hotel.activeStationOptions.map((item) => item.code);
+                      const codes = selectedStationCodes[hotel.hotelId] ?? defaultStationCodes(hotel);
                       const omittedActive = hotel.activeStationOptions.filter((station) => !codes.includes(station.code)).length;
-                      return omittedActive > 0 ? <span className="mt-2 block text-xs font-semibold text-amber-800">{omittedActive} active station{omittedActive === 1 ? " is" : "s are"} not selected. Safely deactivate them first; assigned cooks, menu items, or active work must be reassigned or completed.</span> : null;
+                      return omittedActive > 0 ? <span className="mt-2 block text-xs font-semibold text-amber-800">{omittedActive} active station{omittedActive === 1 ? " is" : "s are"} outside this selection. New staff assignments, menu routing, and orders will be blocked there after approval; existing assignments and work remain available.</span> : null;
                     })()}
                   </span>}
                 </label>;

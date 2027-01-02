@@ -1,8 +1,7 @@
 // Package printer — table_qr.go
 // Implements the Phase 3 ESC/POS Table QR Sticker Print Template for thermal printers.
 // Generates a printable sticker containing the hotel name, table label
-// ("Table T-04 • Scan to Order"), and a 2D QR code encoding
-// https://<host>/h/{hotelCode}/t/{tableCode}.
+// ("Table T-04 • Scan to Order"), and a 2D QR code encoding the signed target URL.
 //
 // Pure Go, CGO_ENABLED=0 compatible.
 package printer
@@ -21,12 +20,48 @@ type TableQRStickerData struct {
 	HotelCode       string            `json:"hotelCode"`
 	TableCode       string            `json:"tableCode"`
 	QRToken         string            `json:"qrToken,omitempty"`
+	QRURL           string            `json:"qrUrl,omitempty"`
 	HotelName       string            `json:"hotelName"`
 	TableLabel      string            `json:"tableLabel,omitempty"` // Default: "Table <tableCode> • Scan to Order"
 	FooterText      string            `json:"footerText,omitempty"` // Default: "Powered by URQR Platform"
 	RollWidth       RollWidth         `json:"rollWidth,omitempty"`  // Default: RollWidth80mm (48 cols)
 	QRModuleSize    uint8             `json:"qrModuleSize,omitempty"`
 	ErrorCorrection QRErrorCorrection `json:"errorCorrection,omitempty"`
+}
+
+// ValidateSignedTableQRURL accepts only an absolute HTTP(S) QR target that carries
+// a non-empty qr_token query parameter. The bridge keeps the URL inside the QR
+// symbol and never renders it as human-readable receipt text.
+func ValidateSignedTableQRURL(raw string) error {
+	target := strings.TrimSpace(raw)
+	if target == "" {
+		return errors.New("signed qrUrl is required")
+	}
+	u, err := url.Parse(target)
+	if err != nil {
+		return fmt.Errorf("invalid qrUrl: %w", err)
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Fragment != "" {
+		return errors.New("qrUrl must be an absolute HTTP(S) URL without userinfo or fragment")
+	}
+	query := u.Query()
+	if strings.TrimSpace(query.Get("qr_token")) == "" && strings.TrimSpace(query.Get("t")) == "" {
+		return errors.New("qrUrl must contain a non-empty qr_token")
+	}
+	return nil
+}
+
+func tableQRTarget(data TableQRStickerData) (string, error) {
+	if strings.TrimSpace(data.QRURL) != "" {
+		if err := ValidateSignedTableQRURL(data.QRURL); err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(data.QRURL), nil
+	}
+	if strings.TrimSpace(data.QRToken) == "" {
+		return "", errors.New("qrToken or signed qrUrl is required for table QR sticker")
+	}
+	return BuildTableQRURLWithOptions(data.Scheme, data.Host, data.HotelCode, data.TableCode, data.QRToken)
 }
 
 func normalizeQRHost(raw string) (string, error) {
@@ -109,9 +144,19 @@ func GenerateTableQRSticker(data TableQRStickerData) ([]byte, error) {
 		return nil, errors.New("hotelName is required for table QR sticker")
 	}
 
-	qrURL, err := BuildTableQRURLWithOptions(data.Scheme, data.Host, data.HotelCode, data.TableCode, data.QRToken)
+	qrURL, err := tableQRTarget(data)
 	if err != nil {
 		return nil, err
+	}
+	parsedTarget, _ := url.Parse(qrURL)
+	signedSecret := parsedTarget.Query().Get("qr_token")
+	if signedSecret == "" {
+		signedSecret = parsedTarget.Query().Get("t")
+	}
+	for _, printedText := range []string{hotelName, data.TableLabel, data.FooterText} {
+		if strings.Contains(printedText, qrURL) || (signedSecret != "" && strings.Contains(printedText, signedSecret)) {
+			return nil, errors.New("signed QR target and token cannot appear in human-readable print text")
+		}
 	}
 
 	roll := data.RollWidth
@@ -171,10 +216,7 @@ func GenerateTableQRSticker(data TableQRStickerData) ([]byte, error) {
 	}
 	b.LineFeed(1)
 
-	// 4. Human-readable fallback URL and attribution
-	for _, line := range WrapText(qrURL, int(roll)) {
-		b.Println(line)
-	}
+	// 4. Attribution only. The signed target is present only in the QR symbol.
 	b.Println(SeparatorLine(roll))
 	for _, line := range WrapText(footerText, int(roll)) {
 		b.Println(line)

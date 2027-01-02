@@ -186,16 +186,20 @@ services:
       PGHOST: postgres
       PGPORT: "5432"
       PGDATABASE: ${POSTGRES_DB:?POSTGRES_DB is required}
-      PGUSER: ${DB_MIGRATION_USER:?DB_MIGRATION_USER is required}
-      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?BACKUP_ENCRYPTION_KEY is required}
+      PGUSER: ${BACKUP_DB_USER:?BACKUP_DB_USER is required}
+      PGPASSWORD: ${BACKUP_DB_PASSWORD:?BACKUP_DB_PASSWORD is required}
       BACKUP_DIR: /backups
-      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
-      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_REMOTE_DIR: /remote-backups
+      BACKUP_REMOTE_ID: ${BACKUP_REMOTE_ID:?BACKUP_REMOTE_ID is required}
+      BACKUP_KEY_DIR: /run/backup-keys
+      BACKUP_KEY_ID: ${BACKUP_KEY_ID:?BACKUP_KEY_ID is required}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:?BACKUP_RETENTION_DAYS is required}
+      BACKUP_MIN_GENERATIONS: ${BACKUP_MIN_GENERATIONS:?BACKUP_MIN_GENERATIONS is required}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:?BACKUP_INTERVAL_SECONDS is required}
     volumes:
-      - ./infrastructure/backup/pg_backup.sh:/usr/local/bin/pg_backup.sh:ro
-      - ./infrastructure/backup/pg_restore.sh:/usr/local/bin/pg_restore.sh:ro
-      - ./infrastructure/backup/archives:/backups
+      - ${BACKUP_LOCAL_SCRATCH_DIR:?BACKUP_LOCAL_SCRATCH_DIR must point to private local scratch storage}:/backups
+      - ${BACKUP_REMOTE_MOUNT:?BACKUP_REMOTE_MOUNT must point to independently managed remote storage}:/remote-backups
+      - ${BACKUP_KEY_RING_DIR:?BACKUP_KEY_RING_DIR must point to the external key ring}:/run/backup-keys:ro
     command:
       - /bin/sh
       - -c

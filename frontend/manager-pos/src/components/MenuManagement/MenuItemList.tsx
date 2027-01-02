@@ -26,6 +26,9 @@ export interface MenuItemListItem extends Dish {
   dietaryType?: ItemDietaryType;
   kitchenStation?: string;
   canonicalSku?: string | null;
+  hsnSac?: string | null;
+  taxClassification?: "GST" | "VAT" | "EXEMPT" | "UNKNOWN";
+  taxDataStatus?: "RECORDED" | "MISSING";
 }
 
 export interface MenuItemListProps {

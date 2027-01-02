@@ -66,7 +66,7 @@ public class HotelKitchenStationService {
                 rs.getInt("sort_order")
         ), hotelId);
         if (!rows.isEmpty()) {
-            return rows;
+            return withPlanSelection(hotelId, rows);
         }
         Integer anyConfigured = jdbc.queryForObject(
                 "SELECT count(*) FROM hotel_kitchen_station WHERE hotel_id = ?",
@@ -74,7 +74,18 @@ public class HotelKitchenStationService {
         if (anyConfigured != null && anyConfigured > 0) {
             return List.of();
         }
-        return DEFAULT_STATIONS;
+        return withPlanSelection(hotelId, DEFAULT_STATIONS);
+    }
+
+    private List<StationDto> withPlanSelection(String hotelId, List<StationDto> stations) {
+        if (saasCapacity == null || stations.isEmpty()) return stations;
+        Set<String> configuredCodes = stations.stream().map(StationDto::code)
+                .collect(java.util.stream.Collectors.toSet());
+        Set<String> includedCodes = saasCapacity.includedKitchenStationCodes(hotelId, configuredCodes);
+        return stations.stream()
+                .map(station -> new StationDto(station.code(), station.label(), station.active(),
+                        station.sortOrder(), includedCodes.contains(station.code())))
+                .toList();
     }
 
     @Transactional
@@ -90,6 +101,7 @@ public class HotelKitchenStationService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Station label must be between 1 and 80 characters");
         }
+        if (saasCapacity != null) saasCapacity.assertCanUseKitchenStation(hotelId, code);
         if (saasCapacity != null) saasCapacity.assertCanAddKitchenStations(hotelId, 1);
         Integer maxOrder = jdbc.queryForObject(
                 "SELECT coalesce(max(sort_order), 0) FROM hotel_kitchen_station WHERE hotel_id = ?",
@@ -135,6 +147,7 @@ public class HotelKitchenStationService {
         }
         boolean nextActive = active == null ? current.active() : active;
         if (!current.active() && nextActive && saasCapacity != null) {
+            saasCapacity.assertCanUseKitchenStation(hotelId, code);
             saasCapacity.assertCanAddKitchenStations(hotelId, 1);
         }
         if (current.active() && !nextActive) assertStationCanBeDisabled(hotelId, code);
@@ -144,7 +157,9 @@ public class HotelKitchenStationService {
                  WHERE hotel_id = ? AND code = ?
                 """, nextLabel, nextActive, hotelId, code);
 
-        return new StationDto(code, nextLabel, nextActive, current.sortOrder());
+        boolean includedInPlan = saasCapacity == null
+                || saasCapacity.includedKitchenStationCodes(hotelId, Set.of(code)).contains(code);
+        return new StationDto(code, nextLabel, nextActive, current.sortOrder(), includedInPlan);
     }
 
     private void assertStationCanBeDisabled(String hotelId, String code) {
@@ -191,6 +206,9 @@ public class HotelKitchenStationService {
                 Integer.class, hotelId);
         if (configuredCount == null || configuredCount == 0) {
             if (DEFAULT_CODES.contains(normalized)) {
+                if (saasCapacity != null) {
+                    saasCapacity.assertCanUseKitchenStation(hotelId, normalized);
+                }
                 return normalized;
             }
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported kitchen station");
@@ -201,6 +219,9 @@ public class HotelKitchenStationService {
         Integer match = jdbc.queryForObject(sql, Integer.class, hotelId, normalized);
         if (match == null || match == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported kitchen station");
+        }
+        if (saasCapacity != null) {
+            saasCapacity.assertCanUseKitchenStation(hotelId, normalized);
         }
         return normalized;
     }
@@ -229,5 +250,9 @@ public class HotelKitchenStationService {
                 .toUpperCase(Locale.ROOT);
     }
 
-    public record StationDto(String code, String label, boolean active, int sortOrder) { }
+    public record StationDto(String code, String label, boolean active, int sortOrder, boolean includedInPlan) {
+        public StationDto(String code, String label, boolean active, int sortOrder) {
+            this(code, label, active, sortOrder, true);
+        }
+    }
 }

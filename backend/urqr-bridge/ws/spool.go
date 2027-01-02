@@ -141,6 +141,20 @@ func (s *DurablePrintSpool) Count() (int, error) {
 	return len(files), nil
 }
 
+// OldestAgeSeconds reports the age of the first durable receipt still waiting
+// for delivery. It returns zero when the queue is empty.
+func (s *DurablePrintSpool) OldestAgeSeconds() (int64, error) {
+	job, err := s.Next()
+	if err != nil || job == nil {
+		return 0, err
+	}
+	age := time.Since(job.CreatedAt)
+	if age < 0 {
+		return 0, nil
+	}
+	return int64(age / time.Second), nil
+}
+
 func (s *DurablePrintSpool) jobPath(id string) string {
 	return filepath.Join(s.dir, id+".json")
 }

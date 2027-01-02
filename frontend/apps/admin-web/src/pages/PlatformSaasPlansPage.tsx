@@ -9,6 +9,8 @@ import {
   listPlatformHotels,
   listPlatformSaasPlans,
   listPlatformSaasActivationRequests,
+  listPlatformFailedSaasWebhooks,
+  listPlatformSaasPlanImpacts,
   rejectPlatformSaasActivationRequest,
   setPlatformHotelChairMultiplier,
   type SaasPlan,
@@ -126,6 +128,18 @@ export function PlatformSaasPlansPage() {
     queryFn: listPlatformSaasActivationRequests,
     refetchInterval: 15_000,
   });
+  const failedWebhooksQuery = useQuery({
+    queryKey: ["admin", "platform", "saas-failed-webhooks"],
+    enabled: isPlatformAdmin,
+    queryFn: listPlatformFailedSaasWebhooks,
+    refetchInterval: 15_000,
+  });
+  const impactPlanCode = selectedCode || plansQuery.data?.[0]?.planCode || "";
+  const planImpactsQuery = useQuery({
+    queryKey: ["admin", "platform", "saas-plan-impact", impactPlanCode],
+    enabled: isPlatformAdmin && Boolean(impactPlanCode),
+    queryFn: () => listPlatformSaasPlanImpacts(impactPlanCode),
+  });
   const hotels = hotelsQuery.data?.content ?? [];
   const plans = plansQuery.data ?? EMPTY_PLANS;
   const selectedPlan = useMemo(
@@ -199,6 +213,7 @@ export function PlatformSaasPlansPage() {
       setSelectedCode(plan.planCode);
       setIsNewPlan(false);
       await queryClient.invalidateQueries({ queryKey: ["admin", "platform", "saas-plans"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin", "platform", "saas-plan-impact", plan.planCode] });
       setDraftOverride(draftFromPlan(plan));
     },
     onError: (error) => {
@@ -294,6 +309,32 @@ export function PlatformSaasPlansPage() {
             </article>;
           })}
         </div>}
+      </section>
+
+      <section data-testid="failed-saas-webhooks" className="rounded-2xl border border-(--urqr-border) bg-(--urqr-surface) p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="text-lg font-bold">Failed Razorpay webhook events</h2><p className="mt-1 text-sm text-(--urqr-text-secondary)">Visible to platform administrators for billing support. Provider payloads and signatures are not shown.</p></div>
+          <button type="button" onClick={() => void failedWebhooksQuery.refetch()} className="inline-flex items-center gap-2 rounded-lg border border-(--urqr-border-strong) px-3 py-2 text-xs font-bold"><RefreshCw className="h-4 w-4" />Refresh events</button>
+        </div>
+        {failedWebhooksQuery.error && <p role="alert" className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{formatAdminApiError(failedWebhooksQuery.error)}</p>}
+        {!failedWebhooksQuery.error && (failedWebhooksQuery.data ?? []).length === 0 && <p className="mt-4 rounded-lg bg-(--urqr-surface-alt) p-4 text-sm text-(--urqr-text-secondary)">No failed webhook events.</p>}
+        {(failedWebhooksQuery.data ?? []).map((event) => <article key={event.eventId} className="mt-3 rounded-xl border border-red-200 bg-red-50/50 p-3 text-sm">
+          <div className="flex flex-wrap justify-between gap-2"><strong>{event.eventType}</strong><span className="text-xs text-(--urqr-text-secondary)">Processed {event.processedAt ? new Date(event.processedAt).toLocaleString("en-IN") : "not recorded"}</span></div>
+          <p className="mt-1 text-xs text-(--urqr-text-secondary)">Event {event.eventId} · provider subscription {event.providerSubscriptionId ?? "unknown"} · provider event {new Date(event.providerCreatedAt).toLocaleString("en-IN")}</p>
+          <p className="mt-2 font-semibold text-red-900">{event.failureReason ?? "Processing failed without a recorded reason."}</p>
+        </article>)}
+      </section>
+
+      <section data-testid="saas-plan-impact" className="rounded-2xl border border-(--urqr-border) bg-(--urqr-surface) p-5 sm:p-6">
+        <h2 className="text-lg font-bold">Hotels newly over this plan’s limits</h2>
+        <p className="mt-1 text-sm text-(--urqr-text-secondary)">Compared with the previous published allowances. The latest limit edit is effective immediately.</p>
+        {planImpactsQuery.error && <p role="alert" className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{formatAdminApiError(planImpactsQuery.error)}</p>}
+        {!planImpactsQuery.error && (planImpactsQuery.data ?? []).length === 0 && <p className="mt-3 rounded-lg bg-(--urqr-surface-alt) p-4 text-sm text-(--urqr-text-secondary)">No newly over-limit hotels or groups for this plan.</p>}
+        {(planImpactsQuery.data ?? []).length > 0 && <ul className="mt-3 grid gap-2">
+          {(planImpactsQuery.data ?? []).map((impact, index) => <li key={`${impact.hotelGroupId}-${impact.hotelId ?? "group"}-${impact.dimension}-${index}`} className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+            <strong>{impact.hotelName ?? impact.groupName}</strong><span className="text-(--urqr-text-secondary)"> · {impact.groupName} · {impact.dimension}: {impact.currentUsage} used / {impact.newAllowance ?? "unlimited"} allowed</span>
+          </li>)}
+        </ul>}
       </section>
 
       <section className="grid gap-5 xl:grid-cols-[0.8fr_1.2fr]">

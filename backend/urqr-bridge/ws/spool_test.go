@@ -111,3 +111,56 @@ func TestDurablePrintSpoolFlushesQueuedReceiptWhenPrinterReturns(t *testing.T) {
 		t.Fatal("recovered printer did not receive queued receipt bytes")
 	}
 }
+
+func TestBridgeStatusAndPongReportPendingQueueAge(t *testing.T) {
+	spool, err := NewDurablePrintSpool(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := spool.Enqueue("order-aged", []byte{0x1b, 0x40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.CreatedAt = time.Now().Add(-95 * time.Second).UTC()
+	if err := writeSpoolJob(spool.jobPath(job.ID), job); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := NewServerWithSpool("127.0.0.1:0", nil, nil, spool)
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop(context.Background())
+
+	u := url.URL{Scheme: "ws", Host: srv.Addr(), Path: "/ws"}
+	conn, _, err := websocket.DefaultDialer.Dial(u.String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	var initial StatusEvent
+	if err := conn.ReadJSON(&initial); err != nil {
+		t.Fatal(err)
+	}
+	if initial.PendingJobs != 1 || initial.OldestPendingAgeSeconds < 90 {
+		t.Fatalf("initial status queue telemetry = count %d, age %d; want 1 and at least 90s",
+			initial.PendingJobs, initial.OldestPendingAgeSeconds)
+	}
+
+	if err := conn.WriteJSON(map[string]string{"action": "ping"}); err != nil {
+		t.Fatal(err)
+	}
+	var pong StatusEvent
+	if err := conn.ReadJSON(&pong); err != nil {
+		t.Fatal(err)
+	}
+	if pong.Event != "pong" || pong.PendingJobs != 1 || pong.OldestPendingAgeSeconds < 90 {
+		t.Fatalf("pong queue telemetry = %+v; want pending count 1 and age at least 90s", pong)
+	}
+
+	snapshot := srv.Snapshot()
+	if snapshot.PendingJobs != 1 || snapshot.OldestPendingAgeSeconds < 90 {
+		t.Fatalf("HTTP snapshot queue telemetry = %+v; want pending count 1 and age at least 90s", snapshot)
+	}
+}

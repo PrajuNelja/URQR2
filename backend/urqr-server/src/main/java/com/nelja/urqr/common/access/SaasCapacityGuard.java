@@ -1,5 +1,7 @@
 package com.nelja.urqr.common.access;
 
+import java.util.Set;
+
 /** Public cross-module contract for subscription-based outlet and chair capacity. */
 public interface SaasCapacityGuard {
 
@@ -17,6 +19,14 @@ public interface SaasCapacityGuard {
 
     /** Checks active kitchen station capacity before a station is created or enabled. */
     void assertCanAddKitchenStations(String hotelId, int count);
+
+    /** Blocks new assignments or orders routed to a station outside a manually approved plan selection. */
+    default void assertCanUseKitchenStation(String hotelId, String stationCode) { }
+
+    /** Returns the requested station codes that are included in the hotel's active plan. */
+    default Set<String> includedKitchenStationCodes(String hotelId, Set<String> stationCodes) {
+        return stationCodes;
+    }
 
     /** Blocks new chair sessions after grace or on soft-locked chairs, preserving open sessions. */
     void assertCanStartChairOrder(String hotelId, String chairCode);

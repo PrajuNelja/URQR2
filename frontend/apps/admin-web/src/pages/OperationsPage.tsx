@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Download, Plus, Printer, Upload, X } from "lucide-react";
 import { DEFAULT_KITCHEN_STATIONS, type KitchenStation } from "@urqr/types";
@@ -28,8 +29,11 @@ import { validateMenuCsv, type ParsedMenuCsvRow } from "../lib/menuCsv";
 import { adminQueryKeys } from "../lib/queryClient";
 import {
   buildBatchQrSvgSheet,
+  buildWifiQrPayload,
   buildQrMatrix,
   triggerFileDownload,
+  type QrBatchManifest,
+  type QrPrintLayout,
 } from "../lib/qrSvg";
 import { useAdminAuthStore } from "../stores/adminAuthStore";
 import { ADMIN_COPY } from "../lib/adminCopy";
@@ -46,6 +50,64 @@ export function OperationsPage() {
     );
   }
   return <OperationsPageContent key={hotelId} hotelId={hotelId} hotelName={hotelName} />;
+}
+
+function QrBatchPrintCard({
+  hotelName,
+  label,
+  code,
+  qrValue,
+  layout,
+  wifi = false,
+}: {
+  hotelName: string;
+  label: string;
+  code: string;
+  qrValue: string;
+  layout: QrPrintLayout;
+  wifi?: boolean;
+}) {
+  const matrix = buildQrMatrix(qrValue);
+  const matrixSize = matrix.length || 21;
+  const qrViewSize = matrixSize + 8;
+  const qrSize = layout === "sticker" ? 126 : layout === "tent" ? 168 : 220;
+  const panel = (side: "front" | "reverse") => (
+    <div
+      key={side}
+      data-testid={wifi ? `wifi-panel-${side}` : undefined}
+      className={`urqr-qr-print-panel urqr-qr-print-panel-${side} flex flex-col items-center justify-center text-center gap-2 ${side === "reverse" ? "urqr-qr-reverse" : ""}`}
+    >
+      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--urqr-primary)]">{hotelName}</p>
+      <p className="text-sm font-bold">{label} ({code})</p>
+      <svg
+        width={qrSize}
+        height={qrSize}
+        viewBox={`0 0 ${qrViewSize} ${qrViewSize}`}
+        shapeRendering="crispEdges"
+        role="img"
+        aria-label={wifi ? "Local Wi-Fi QR code" : `QR code for ${code}`}
+      >
+        <rect width={qrViewSize} height={qrViewSize} fill="#FFFFFF" />
+        {matrix.map((row, r) => row.map((filled, c) => filled ? (
+          <rect key={`${r}-${c}`} x={c + 4} y={r + 4} width="1" height="1" fill="#3B2A1E" />
+        ) : null))}
+      </svg>
+    </div>
+  );
+
+  return layout === "sticker" ? (
+    <>
+      {panel("front")}
+      <span className="urqr-qr-cut-label">Cut guide · 60 × 72.5 mm</span>
+    </>
+  ) : (
+    <div className={`urqr-qr-two-sided urqr-qr-two-sided-${layout}`}>
+      {panel("front")}
+      {panel("reverse")}
+      <span className="urqr-qr-fold-label">Fold guide at center</span>
+      <span className="urqr-qr-cut-label">Cut outer guide · {layout === "tent" ? "125 × 87.5 mm" : "180 × 140 mm"} flat</span>
+    </div>
+  );
 }
 
 function OperationsPageContent({
@@ -77,14 +139,39 @@ function OperationsPageContent({
   const stationsQuery = useQuery({
     queryKey: adminQueryKeys.kitchenStations(hotelId, false),
     queryFn: () => listKitchenStations(false),
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
   });
 
   const stationOptions = useMemo(() => {
-    const activeCodes = (stationsQuery.data ?? []).map((s) => s.code);
+    const activeCodes = (stationsQuery.data ?? [])
+      .filter((station) => station.active && station.includedInPlan)
+      .map((station) => station.code);
     return activeCodes.length > 0
       ? Array.from(new Set(["ALL", ...activeCodes]))
-      : [...DEFAULT_KITCHEN_STATIONS];
+      : stationsQuery.data == null ? [...DEFAULT_KITCHEN_STATIONS] : ["ALL"];
   }, [stationsQuery.data]);
+  const stationSelectOptions = useMemo(() => {
+    const configured = stationsQuery.data;
+    const activeStations = configured?.filter((station) => station.active || !station.includedInPlan) ?? [];
+    const selectableStations = configured == null
+      ? stationOptions.filter((code) => code !== "ALL").map((code) => ({ code, disabled: true }))
+      : activeStations.map((station) => ({
+          code: station.code,
+          disabled: !station.includedInPlan,
+        }));
+    return [
+      { code: "ALL", disabled: false },
+      ...selectableStations,
+    ];
+  }, [stationOptions, stationsQuery.data]);
+
+  const stationOptionsFor = (currentCode: string) => (
+    stationSelectOptions.some((station) => station.code === currentCode)
+      ? stationSelectOptions
+      : [...stationSelectOptions, { code: currentCode, disabled: true }]
+  );
 
   const knownStationCodes = useMemo(
     () => new Set(stationOptions),
@@ -104,6 +191,11 @@ function OperationsPageContent({
   } | null>(null);
   const [batchModalOpen, setBatchModalOpen] = useState(false);
   const [batchExportNotice, setBatchExportNotice] = useState<string | null>(null);
+  const [qrPrintLayout, setQrPrintLayout] = useState<QrPrintLayout>("sticker");
+  const [wifiSsid, setWifiSsid] = useState("");
+  const [wifiSecurity, setWifiSecurity] = useState<"WPA" | "WEP" | "nopass">("WPA");
+  const [wifiPassword, setWifiPassword] = useState("");
+  const [lastQrManifest, setLastQrManifest] = useState<QrBatchManifest | null>(null);
   useAutoDismissNotice(csvNotice, () => setCsvNotice(null));
   useAutoDismissNotice(
     categoryNotice?.kind === "success" ? categoryNotice.text : null,
@@ -115,7 +207,12 @@ function OperationsPageContent({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const batchModalRef = useRef<HTMLDivElement>(null);
 
-  useModalFocusTrap(batchModalOpen, batchModalRef, () => setBatchModalOpen(false));
+  useModalFocusTrap(batchModalOpen, batchModalRef, () => {
+    setWifiSsid("");
+    setWifiSecurity("WPA");
+    setWifiPassword("");
+    setBatchModalOpen(false);
+  });
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -128,7 +225,40 @@ function OperationsPageContent({
     queryFn: () => fetchChairQrBatchStickers(),
   });
 
-  const batchStickers = batchModalOpen ? (qrBatchQuery.data ?? null) : null;
+  const batchSnapshot = batchModalOpen && !qrBatchQuery.isError
+    ? qrBatchQuery.data ?? null
+    : null;
+  const batchStickers = batchSnapshot?.included ?? [];
+  const wifiPayload = useMemo(
+    () => buildWifiQrPayload({ ssid: wifiSsid, security: wifiSecurity, password: wifiPassword }),
+    [wifiPassword, wifiSecurity, wifiSsid],
+  );
+  const closeBatchStickerSheet = () => {
+    setWifiSsid("");
+    setWifiSecurity("WPA");
+    setWifiPassword("");
+    setBatchModalOpen(false);
+  };
+
+  const currentManifestDiff = useMemo(() => {
+    if (!lastQrManifest || !batchSnapshot) return null;
+    const previous = new Map(lastQrManifest.chairs.map((chair) => [chair.tableCode, chair.revision]));
+    const currentIncluded = new Map(batchSnapshot.included.map((chair) => [chair.tableCode, chair.revision ?? null]));
+    const currentExcluded = new Map(batchSnapshot.excluded.map((chair) => [chair.tableCode, chair]));
+    const added = [...currentIncluded.keys()].filter((code) => !previous.has(code));
+    const changed = [...previous].filter(([code, revision]) =>
+      currentIncluded.has(code) && currentIncluded.get(code) !== revision,
+    ).map(([code]) => code);
+    const unavailable = [...previous.keys()].filter((code) => currentExcluded.has(code));
+    const missing = [...previous.keys()].filter((code) => !currentIncluded.has(code) && !currentExcluded.has(code));
+    return {
+      added,
+      changed,
+      unavailable,
+      missing,
+      hasChanges: added.length + changed.length + unavailable.length + missing.length > 0,
+    };
+  }, [batchSnapshot, lastQrManifest]);
 
   const knownCategoryIds = useMemo(
     () => new Set((categoriesQuery.data ?? []).map((cat) => cat.id)),
@@ -226,6 +356,9 @@ function OperationsPageContent({
 
   const openBatchStickerSheet = () => {
     setBatchExportNotice(null);
+    setWifiSsid("");
+    setWifiSecurity("WPA");
+    setWifiPassword("");
     setBatchModalOpen(true);
     void queryClient.invalidateQueries({
       queryKey: adminQueryKeys.qrBatch(hotelId),
@@ -239,26 +372,36 @@ function OperationsPageContent({
   };
 
   const handleDownloadSvgSheet = () => {
-    if (!batchStickers || batchStickers.length === 0) return;
-    const svg = buildBatchQrSvgSheet(hotelName, batchStickers);
+    if (qrBatchQuery.isPending || !batchSnapshot || (batchStickers.length === 0 && !wifiPayload)) return;
+    const manifest: QrBatchManifest = {
+      exportedAt: new Date().toISOString(),
+      chairs: batchStickers.map(({ tableCode, revision }) => ({ tableCode, revision: revision ?? null })),
+    };
+    setLastQrManifest(manifest);
+    const svg = buildBatchQrSvgSheet(hotelName, batchStickers, qrPrintLayout, wifiPayload, manifest);
     triggerFileDownload(
       `urqr-qr-sheet-${hotelId.toLowerCase()}.svg`,
       svg,
       "image/svg+xml;charset=utf-8",
     );
     setBatchExportNotice(
-      `Exported SVG sticker sheet for ${batchStickers.length} chair(s).`,
+      `Exported ${qrPrintLayout} sheet for ${batchStickers.length} chair(s)${wifiPayload ? " and a local Wi-Fi QR" : ""}.`,
     );
   };
 
   const handleExportPdfSheet = () => {
-    if (!batchStickers || batchStickers.length === 0) return;
-    if (typeof window !== "undefined" && typeof window.print === "function") {
-      window.print();
-    }
+    if (qrBatchQuery.isPending || !batchSnapshot || (batchStickers.length === 0 && !wifiPayload)) return;
+    const manifest: QrBatchManifest = {
+      exportedAt: new Date().toISOString(),
+      chairs: batchStickers.map(({ tableCode, revision }) => ({ tableCode, revision: revision ?? null })),
+    };
+    setLastQrManifest(manifest);
     setBatchExportNotice(
-      `Prepared PDF print sheet for ${batchStickers.length} chair(s).`,
+      `Prepared ${qrPrintLayout} PDF sheet for ${batchStickers.length} chair(s)${wifiPayload ? " and a local Wi-Fi QR" : ""}.`,
     );
+    if (typeof window !== "undefined" && typeof window.print === "function") {
+      window.setTimeout(() => window.print(), 0);
+    }
   };
 
   const search = useAdminAuthStore((s) => s.globalSearch).trim().toLowerCase();
@@ -558,12 +701,9 @@ function OperationsPageContent({
                       }
                       className="h-8 rounded-lg border border-[var(--urqr-border-strong)] bg-white px-2 text-xs font-mono"
                     >
-                      {(stationOptions.includes(item.kitchenStation ?? "ALL")
-                        ? stationOptions
-                        : [...stationOptions, item.kitchenStation ?? "ALL"]
-                      ).map((s) => (
-                        <option key={s} value={s}>
-                          {s}
+                      {stationOptionsFor(item.kitchenStation ?? "ALL").map((station) => (
+                        <option key={station.code} value={station.code} disabled={station.disabled}>
+                          {station.code}{station.disabled && station.code !== "ALL" ? " · Not in plan" : ""}
                         </option>
                       ))}
                     </select>
@@ -693,30 +833,31 @@ function OperationsPageContent({
       </section>
 
       {/* Batch Printable QR Sticker PDF/SVG Sheet Modal */}
-      {batchStickers && (
+      {batchModalOpen && createPortal(
         <div
           ref={batchModalRef}
           role="dialog"
           aria-modal="true"
           aria-label={ADMIN_COPY.operations.batchQr}
           data-testid="batch-qr-sheet-modal"
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="urqr-qr-print-dialog fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto no-scrollbar rounded-2xl border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-6 shadow-xl">
-            <div className="no-print flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="urqr-qr-print-sheet flex w-full max-w-4xl max-h-[90vh] flex-col overflow-hidden rounded-2xl border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-0 shadow-xl">
+            <div className="no-print flex flex-none flex-wrap items-center justify-between gap-3 border-b border-[var(--urqr-border)] bg-[var(--urqr-surface)] px-6 py-4">
               <div>
                 <h2 className="text-lg font-bold">
-                  Batch QR Sticker Sheet ({batchStickers.length} chair{batchStickers.length === 1 ? "" : "s"})
+                  Batch QR Print Sheet
                 </h2>
                 <p className="text-xs text-[var(--urqr-text-secondary)]">
-                  Download vector SVG sheet or export print-ready PDF.
+                  {batchStickers.length} included chair{batchStickers.length === 1 ? "" : "s"}; {batchSnapshot?.excluded.length ?? 0} excluded.
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <button
+              <button
                   type="button"
                   data-testid="download-qr-svg-btn"
                   onClick={handleDownloadSvgSheet}
+                disabled={qrBatchQuery.isFetching || !batchSnapshot || (batchStickers.length === 0 && !wifiPayload)}
                   className="h-9 px-3 rounded-lg border border-[var(--urqr-border)] bg-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -726,6 +867,7 @@ function OperationsPageContent({
                   type="button"
                   data-testid="export-qr-pdf-btn"
                   onClick={handleExportPdfSheet}
+                  disabled={qrBatchQuery.isFetching || !batchSnapshot || (batchStickers.length === 0 && !wifiPayload)}
                   className="h-9 px-3 rounded-lg bg-[var(--urqr-primary)] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" aria-hidden="true" />
@@ -734,7 +876,7 @@ function OperationsPageContent({
                 <button
                   type="button"
                   aria-label={ADMIN_COPY.operations.closeQrModal}
-                  onClick={() => setBatchModalOpen(false)}
+                  onClick={closeBatchStickerSheet}
                   className="p-1.5 rounded-lg hover:bg-[var(--urqr-surface-alt)] cursor-pointer"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
@@ -742,6 +884,7 @@ function OperationsPageContent({
               </div>
             </div>
 
+            <div className="urqr-qr-print-body min-h-0 flex-1 overflow-y-auto no-scrollbar px-6 pt-5 pb-6">
             {batchExportNotice && (
               <p
                 role="status"
@@ -752,55 +895,129 @@ function OperationsPageContent({
               </p>
             )}
 
-            <div className="urqr-qr-print-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {qrBatchQuery.isFetching && (
+              <p role="status" data-testid="batch-qr-loading" className="no-print py-8 text-center text-sm">
+                Loading this property&apos;s chairs...
+              </p>
+            )}
+            {qrBatchQuery.isError && (
+              <p role="alert" data-testid="batch-qr-error" className="no-print rounded-lg bg-[var(--urqr-error-bg)] p-3 text-sm">
+                {formatAdminApiError(qrBatchQuery.error, "Could not load chair QR codes.")}
+              </p>
+            )}
+
+            {batchSnapshot && (
+              <>
+                <div className="no-print mb-4 grid gap-4 rounded-xl border border-[var(--urqr-border)] bg-white p-4 md:grid-cols-2">
+                  <label className="flex flex-col gap-1 text-xs font-semibold">
+                    Print layout
+                    <select
+                      data-testid="qr-print-layout"
+                      value={qrPrintLayout}
+                      onChange={(event) => setQrPrintLayout(event.target.value as QrPrintLayout)}
+                      className="h-10 rounded-lg border border-[var(--urqr-border)] bg-white px-3 text-sm"
+                    >
+                      <option value="sticker">Sticker sheet · 60 × 72.5 mm each</option>
+                      <option value="tent">Tent card · 125 × 87.5 mm flat</option>
+                      <option value="standee">Standee · 180 × 140 mm flat</option>
+                    </select>
+                  </label>
+                  <div className="rounded-lg bg-[var(--urqr-warning-bg)] p-3 text-xs">
+                    Cut on solid outlines. Tent and standee reverse panels are rotated 180° for folding.
+                    Print at 100% / actual size and disable “Fit to page”.
+                  </div>
+                </div>
+
+                <section data-testid="local-wifi-qr-form" className="no-print mb-4 rounded-xl border border-[var(--urqr-border)] bg-white p-4">
+                  <h3 className="text-sm font-bold">Optional local Wi-Fi QR</h3>
+                  <p className="mb-3 mt-1 text-xs text-[var(--urqr-text-secondary)]">
+                    Generated in this page only. The network password is not sent to the server or included as visible print text.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <label className="flex flex-col gap-1 text-xs font-semibold">
+                      Network name
+                      <input data-testid="wifi-ssid" value={wifiSsid} onChange={(event) => setWifiSsid(event.target.value)} autoComplete="off" className="h-10 rounded-lg border border-[var(--urqr-border)] px-3 text-sm" />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs font-semibold">
+                      Security
+                      <select data-testid="wifi-security" value={wifiSecurity} onChange={(event) => setWifiSecurity(event.target.value as "WPA" | "WEP" | "nopass")} className="h-10 rounded-lg border border-[var(--urqr-border)] px-3 text-sm">
+                        <option value="WPA">WPA / WPA2</option>
+                        <option value="WEP">WEP</option>
+                        <option value="nopass">Open network</option>
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs font-semibold">
+                      Network password
+                      <input data-testid="wifi-password" type="password" value={wifiPassword} onChange={(event) => setWifiPassword(event.target.value)} autoComplete="new-password" disabled={wifiSecurity === "nopass"} className="h-10 rounded-lg border border-[var(--urqr-border)] px-3 text-sm disabled:opacity-50" />
+                    </label>
+                  </div>
+                  <button type="button" data-testid="remove-wifi-qr" onClick={() => { setWifiSsid(""); setWifiPassword(""); setWifiSecurity("WPA"); }} className="mt-3 rounded-lg border border-[var(--urqr-border)] px-3 py-2 text-xs font-bold">
+                    Remove Wi-Fi QR and clear fields
+                  </button>
+                </section>
+
+                {lastQrManifest && (
+                  <section data-testid="qr-manifest-review" className="no-print mb-4 rounded-xl border border-[var(--urqr-border)] bg-white p-4 text-xs">
+                    <p className="font-bold">Last export: {new Date(lastQrManifest.exportedAt).toLocaleString()}</p>
+                    <p className="mt-1 break-words">Manifest chairs: {lastQrManifest.chairs.map((chair) => chair.tableCode).join(", ") || "none"}</p>
+                    {currentManifestDiff?.hasChanges && (
+                      <p data-testid="qr-manifest-diff" className="mt-2">
+                        Since export: {currentManifestDiff.added.length} added, {currentManifestDiff.changed.length} rotated/updated, {currentManifestDiff.unavailable.length} inactive or missing QR, {currentManifestDiff.missing.length} removed.
+                        {currentManifestDiff.unavailable.length > 0 && ` Unavailable: ${currentManifestDiff.unavailable.join(", ")}.`}
+                        {currentManifestDiff.missing.length > 0 && ` Removed: ${currentManifestDiff.missing.join(", ")}.`}
+                      </p>
+                    )}
+                  </section>
+                )}
+
+                <section className="no-print mb-4 rounded-xl border border-[var(--urqr-border)] bg-white p-4" data-testid="batch-qr-review">
+                  <h3 className="text-sm font-bold">Chair selection review</h3>
+                  <p data-testid="batch-qr-included-count" className="mt-1 text-xs">Included: {batchStickers.length}</p>
+                  <p data-testid="batch-qr-excluded-count" className="text-xs">Excluded: {batchSnapshot.excluded.length}</p>
+                  {batchSnapshot.excluded.length > 0 ? (
+                    <ul className="mt-2 grid gap-1 text-xs">
+                      {batchSnapshot.excluded.map((chair) => (
+                        <li key={chair.tableCode} data-testid={`batch-qr-excluded-${chair.tableCode}`}>
+                          <span className="font-mono font-bold">{chair.tableCode}</span>: {chair.reasons.join(", ")}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="mt-2 text-xs text-[var(--urqr-text-muted)]">No chairs excluded.</p>}
+                  {batchStickers.length === 0 && <p data-testid="batch-qr-empty" className="mt-2 text-xs">No active chairs with QR links are available for export.</p>}
+                </section>
+              </>
+            )}
+
+            {batchSnapshot && (batchStickers.length > 0 || wifiPayload) && (
+            <div className={`urqr-qr-print-grid urqr-qr-layout-${qrPrintLayout} grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4`}>
               {batchStickers.map((sticker) => {
-                const matrix = buildQrMatrix(sticker.fullUrl);
-                const matrixSize = matrix.length || 21;
                 return (
                   <div
                     key={sticker.tableCode}
                     data-testid={`batch-qr-card-${sticker.tableCode}`}
-                    className="urqr-qr-print-card rounded-xl border border-[var(--urqr-border)] bg-white p-4 flex flex-col items-center text-center gap-2"
+                    data-layout={qrPrintLayout}
+                    className={`urqr-qr-print-card urqr-qr-card-${qrPrintLayout} rounded-xl border border-[var(--urqr-border)] bg-white p-4 flex flex-col items-center text-center gap-2`}
                   >
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--urqr-primary)]">
-                      {hotelName}
-                    </p>
-                    <p className="text-sm font-bold">
-                      {sticker.label} ({sticker.tableCode})
-                    </p>
-                    <svg
-                      width="126"
-                      height="126"
-                      viewBox={`0 0 ${matrixSize} ${matrixSize}`}
-                      shapeRendering="crispEdges"
-                      role="img"
-                      aria-label={`QR sticker for ${sticker.tableCode}`}
-                    >
-                      <rect width={matrixSize} height={matrixSize} fill="#FFFFFF" />
-                      {matrix.map((row, r) =>
-                        row.map((filled, c) =>
-                          filled ? (
-                            <rect
-                              key={`${r}-${c}`}
-                              x={c}
-                              y={r}
-                              width="1"
-                              height="1"
-                              fill="#3B2A1E"
-                            />
-                          ) : null,
-                        ),
-                      )}
-                    </svg>
-                    <p className="text-[10px] font-mono text-[var(--urqr-text-muted)] break-all">
-                      {sticker.fullUrl}
-                    </p>
+                    <QrBatchPrintCard hotelName={hotelName} label={sticker.label} code={sticker.tableCode} qrValue={sticker.fullUrl} layout={qrPrintLayout} />
                   </div>
                 );
               })}
+              {wifiPayload && (
+                <div data-testid="batch-qr-wifi-card" data-layout={qrPrintLayout} className={`urqr-qr-print-card urqr-qr-card-${qrPrintLayout} rounded-xl border border-[var(--urqr-border)] bg-white p-4 flex flex-col items-center text-center gap-2`}>
+                  <QrBatchPrintCard hotelName={hotelName} label="Local Wi-Fi" code="NETWORK" qrValue={wifiPayload} layout={qrPrintLayout} wifi />
+                </div>
+              )}
+            </div>
+            )}
+            {batchSnapshot && (batchStickers.length > 0 || wifiPayload) && lastQrManifest && (
+              <p data-testid="qr-print-manifest" className="urqr-qr-print-manifest mt-4 text-[10px] text-[var(--urqr-text-muted)]">
+                Exported {new Date(lastQrManifest.exportedAt).toLocaleString()} - Chair manifest: {lastQrManifest.chairs.map((chair) => chair.tableCode).join(", ") || "none"}
+              </p>
+            )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
       <ConfirmActionModal
         request={pendingConfirm}

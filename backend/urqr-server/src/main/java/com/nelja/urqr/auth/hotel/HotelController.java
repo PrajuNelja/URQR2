@@ -116,6 +116,25 @@ public class HotelController {
         return settings;
     }
 
+    @GetMapping("/{id}/tax-profile")
+    @PreAuthorize("hasAnyRole('MANAGER', 'PROPERTY_ADMIN', 'PLATFORM_ADMIN')")
+    public HotelService.HotelTaxProfile getTaxProfile(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) {
+        requireCurrentHotel(id, jwt);
+        return hotels.getTaxProfile(id);
+    }
+
+    @PatchMapping("/{id}/tax-profile")
+    @PreAuthorize("hasAnyRole('PROPERTY_ADMIN', 'PLATFORM_ADMIN')")
+    public HotelService.HotelTaxProfile updateTaxProfile(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
+            @Valid @RequestBody HotelTaxProfilePatch request) {
+        requireCurrentHotel(id, jwt);
+        HotelService.HotelTaxProfile profile = hotels.updateTaxProfile(id, request.legalName(), request.gstin(),
+                request.stateCode(), request.registrationType());
+        audit.record(id, tenant.userId(jwt), "HOTEL_TAX_PROFILE_CHANGED", "Hotel", id, null,
+                profile.registrationType() + ":state=" + profile.stateCode());
+        return profile;
+    }
+
     private void requireCurrentHotel(String id, Jwt jwt) {
         if (!tenant.hotelId(jwt).equals(id)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Hotel not found");
@@ -131,6 +150,10 @@ public class HotelController {
     public record ChairCodeRequest(@NotBlank @Size(min = 3, max = 3)
             @jakarta.validation.constraints.Pattern(regexp = "[A-Za-z]{3}") String chairCode) { }
     public record ChairCodeResponse(String chairCode) { }
+    public record HotelTaxProfilePatch(@NotBlank @Size(max = 160) String legalName,
+            @Size(max = 15) @jakarta.validation.constraints.Pattern(regexp = "(?:[0-9]{2}[A-Za-z0-9]{13})?") String gstin,
+            @NotBlank @Size(min = 2, max = 2) @jakarta.validation.constraints.Pattern(regexp = "[0-9]{2}") String stateCode,
+            @NotBlank @Size(max = 24) String registrationType) { }
     public record HotelEntitlementResponse(String hotelId, String packageCode, String packageName,
             int packagePriceInr, java.util.List<String> enabledModules) { }
 }

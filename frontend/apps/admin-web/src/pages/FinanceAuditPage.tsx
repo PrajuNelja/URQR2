@@ -13,6 +13,7 @@ import { UnselectedHotelPrompt } from "../components/UnselectedHotelPrompt";
 import { FinanceDateRangeFilter } from "../components/finance/FinanceDateRangeFilter";
 import {
   fetchActuatorHealth,
+  fetchAccountingExport,
   fetchCentrifugoTelemetry,
   fetchDailySalesRange,
   fetchHotelProfile,
@@ -134,6 +135,7 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
   const [auditScope, setAuditScope] = useState<"HOTEL" | "PLATFORM">("HOTEL");
   const isPlatformAdmin = useAdminAuthStore((s) => s.isPlatformAdmin());
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -420,15 +422,32 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
   const reportVat = salesSummary?.vat ?? 0;
   const reportedTax = salesSummary?.totalTaxCollected ?? 0;
   const estimatedTax =
-    reportedTax > 0
-      ? reportedTax
-      : (totalSales * (cgstRate + sgstRate)) / (100 + cgstRate + sgstRate);
+    (totalSales * (cgstRate + sgstRate)) / (100 + cgstRate + sgstRate);
   const paymentBreakdown = salesSummary?.paymentBreakdown ?? [];
   const cancelledOrders = salesSummary?.cancelledOrders ?? 0;
   const refundedAmount = salesSummary?.refundedAmount ?? 0;
 
   const dateRangeLabel =
     date === effectiveEndDate ? date : `${date} to ${effectiveEndDate}`;
+
+  const handleExportAccountingCsv = async () => {
+    setExportMenuOpen(false);
+    setExportNotice(null);
+    setExportError(null);
+    try {
+      const file = await fetchAccountingExport(date, effectiveEndDate);
+      triggerFileDownload(
+        `urqr-accounting-${date}-to-${effectiveEndDate}-${file.generationId}.csv`,
+        file.csv,
+        "text/csv;charset=utf-8",
+      );
+      setExportNotice(
+        `Accounting export generated for invoice dates ${date} to ${effectiveEndDate}; ${file.rowCount} rows · ID ${file.generationId} · SHA-256 ${file.sha256}`,
+      );
+    } catch (error) {
+      setExportError(formatAdminApiError(error, "Accounting export failed."));
+    }
+  };
 
   const handleExportGstCsv = () => {
     setExportMenuOpen(false);
@@ -448,6 +467,8 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
       "sgstCollected",
       "vatCollected",
       "totalTaxCollected",
+      "igstCollected",
+      "missingTaxItems",
       "cashPayments",
       "upiPayments",
       "cardPayments",
@@ -464,17 +485,14 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
         cgst?: number;
         sgst?: number;
         vat?: number;
+        igst?: number;
+        missingTaxItems?: number;
         totalTaxCollected?: number;
         paymentBreakdown?: Array<{ method: string; amount: number }>;
         cancelledOrders?: number;
         refundedAmount?: number;
       },
     ) => {
-      const dayTax =
-        (report.totalTaxCollected ?? 0) > 0
-          ? (report.totalTaxCollected ?? 0)
-          : (report.totalPayments * (cgstRate + sgstRate)) /
-            (100 + cgstRate + sgstRate);
       const methodAmt = (m: string) =>
         (report.paymentBreakdown ?? []).find(
           (p) => p.method.toUpperCase() === m,
@@ -494,7 +512,9 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
         (report.cgst ?? 0).toFixed(2),
         (report.sgst ?? 0).toFixed(2),
         (report.vat ?? 0).toFixed(2),
-        dayTax.toFixed(2),
+        (report.totalTaxCollected ?? 0).toFixed(2),
+        (report.igst ?? 0).toFixed(2),
+        report.missingTaxItems ?? 0,
         methodAmt("CASH").toFixed(2),
         methodAmt("UPI").toFixed(2),
         methodAmt("CARD").toFixed(2),
@@ -518,7 +538,9 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
           cgst: reportCgst,
           sgst: reportSgst,
           vat: reportVat,
-          totalTaxCollected: estimatedTax,
+          totalTaxCollected: reportedTax,
+          igst: salesSummary?.igst ?? 0,
+          missingTaxItems: salesSummary?.missingTaxItems ?? 0,
           paymentBreakdown,
           cancelledOrders,
           refundedAmount,
@@ -533,7 +555,9 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
           cgst: reportCgst,
           sgst: reportSgst,
           vat: reportVat,
-          totalTaxCollected: estimatedTax,
+          totalTaxCollected: reportedTax,
+          igst: salesSummary?.igst ?? 0,
+          missingTaxItems: salesSummary?.missingTaxItems ?? 0,
           paymentBreakdown,
           cancelledOrders,
           refundedAmount,
@@ -625,6 +649,19 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
                 <button
                   type="button"
                   role="menuitem"
+                  data-testid="export-accounting-csv-btn"
+                  onClick={() => void handleExportAccountingCsv()}
+                  className="w-full px-3 py-2 text-left text-xs font-semibold text-[var(--urqr-text)] hover:bg-[var(--urqr-surface-alt)] inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <FileSpreadsheet
+                    className="w-3.5 h-3.5 text-[var(--urqr-primary)]"
+                    aria-hidden="true"
+                  />
+                  <span>Accounting detail CSV</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
                   data-testid="export-gst-pdf-btn"
                   onClick={handleExportGstPdf}
                   className="w-full px-3 py-2 text-left text-xs font-semibold text-[var(--urqr-text)] hover:bg-[var(--urqr-surface-alt)] inline-flex items-center gap-2 cursor-pointer"
@@ -664,7 +701,9 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
               <th className="p-2">CGST</th>
               <th className="p-2">SGST</th>
               <th className="p-2">VAT</th>
+              <th className="p-2">IGST</th>
               <th className="p-2">Total Tax</th>
+              <th className="p-2">Missing Tax Items</th>
               <th className="p-2">Cash</th>
               <th className="p-2">UPI</th>
               <th className="p-2">Card</th>
@@ -682,7 +721,9 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
                     cgst: reportCgst,
                     sgst: reportSgst,
                     vat: reportVat,
-                    totalTaxCollected: estimatedTax,
+                    totalTaxCollected: reportedTax,
+                    igst: salesSummary?.igst ?? 0,
+                    missingTaxItems: salesSummary?.missingTaxItems ?? 0,
                     paymentBreakdown,
                     cancelledOrders,
                     refundedAmount,
@@ -710,8 +751,12 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
                     {formatMoney(day.vat ?? 0, currencyCode)}
                   </td>
                   <td className="p-2 font-mono">
+                    {formatMoney(day.igst ?? 0, currencyCode)}
+                  </td>
+                  <td className="p-2 font-mono">
                     {formatMoney(day.totalTaxCollected ?? 0, currencyCode)}
                   </td>
+                  <td className="p-2 font-mono">{day.missingTaxItems ?? 0}</td>
                   <td className="p-2 font-mono">
                     {formatMoney(methodAmt("CASH"), currencyCode)}
                   </td>
@@ -739,6 +784,12 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
           className="no-print rounded-lg bg-[var(--urqr-success-bg)] px-3 py-2 text-xs font-semibold text-[var(--urqr-success)]"
         >
           {exportNotice}
+        </p>
+      )}
+
+      {exportError && (
+        <p role="alert" data-testid="finance-export-error" className="no-print text-xs font-semibold text-[var(--urqr-error)]">
+          {exportError}
         </p>
       )}
 
@@ -771,18 +822,24 @@ function FinanceAuditContent({ hotelId }: { hotelId: string }) {
 
         <div className="rounded-xl border border-[var(--urqr-border)] bg-[var(--urqr-surface)] p-4">
           <p className="text-xs font-semibold text-[var(--urqr-text-secondary)]">
-            GST Collected ({cgstRate}% CGST + {sgstRate}% SGST)
+            Recorded Tax Collected
           </p>
           <p
             data-testid="finance-gst-total"
             className="mt-1.5 text-2xl font-bold font-mono"
           >
-            {formatMoney(estimatedTax, currencyCode)}
+            {formatMoney(reportedTax, currencyCode)}
           </p>
           <p className="text-[11px] text-[var(--urqr-text-muted)]">
             CGST {formatMoney(reportCgst, currencyCode)} · SGST{" "}
             {formatMoney(reportSgst, currencyCode)} · VAT{" "}
             {formatMoney(reportVat, currencyCode)}
+          </p>
+          <p className="mt-1 text-[11px] text-[var(--urqr-text-muted)]">
+            Configured-rate estimate for review only: {formatMoney(estimatedTax, currencyCode)}
+            {salesSummary?.missingTaxItems
+              ? ` · ${salesSummary.missingTaxItems} items have missing tax data`
+              : ""}
           </p>
         </div>
 

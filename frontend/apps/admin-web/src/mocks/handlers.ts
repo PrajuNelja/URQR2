@@ -1528,6 +1528,7 @@ export const adminMockHandlers = [
       pendingOutbox: 1,
       failedOutbox: 0,
       deadLetterOutbox: 1,
+      oldestPendingAgeSeconds: 37,
       hotelsOnline: db.hotels.filter((h) => h.status === "ACTIVE").length,
       bridgesOnline: 1,
       bridgesOffline: 0,
@@ -1536,6 +1537,9 @@ export const adminMockHandlers = [
         hotelId: h.hotelId,
         onlineDevices: 1,
         offlineDevices: 0,
+        printerIssueDevices: 0,
+        pendingPrintJobs: 0,
+        oldestPendingPrintAgeSeconds: 0,
       })),
     });
   }),

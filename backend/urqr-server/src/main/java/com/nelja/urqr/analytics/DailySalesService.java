@@ -82,7 +82,9 @@ public class DailySalesService {
                 totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getTotalTaxCollected()),
                 totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getCgst()),
                 totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getSgst()),
-                totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getVat()));
+                totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getIgst()),
+                totals == null ? BigDecimal.ZERO : zeroIfNull(totals.getVat()),
+                totals == null ? 0L : totals.getMissingTaxItems());
     }
 
     private static BigDecimal zeroIfNull(BigDecimal amount) {
@@ -105,7 +107,9 @@ public class DailySalesService {
             BigDecimal totalTaxCollected,
             BigDecimal cgst,
             BigDecimal sgst,
-            BigDecimal vat) implements java.io.Serializable {
+            BigDecimal igst,
+            BigDecimal vat,
+            long missingTaxItems) implements java.io.Serializable {
 
         public Report(
                 LocalDate businessDate,
@@ -119,7 +123,7 @@ public class DailySalesService {
                 BigDecimal refundedAmount) {
             this(businessDate, currency, startsAt, endsAt, totalPayments, ordersWithPayments,
                     paymentBreakdown, cancelledOrders, refundedAmount,
-                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0L);
         }
 
         public Report(
@@ -131,7 +135,7 @@ public class DailySalesService {
                 long ordersWithPayments) {
             this(businessDate, currency, startsAt, endsAt, totalPayments, ordersWithPayments,
                     List.of(), 0L, BigDecimal.ZERO,
-                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+                    BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0L);
         }
     }
 }

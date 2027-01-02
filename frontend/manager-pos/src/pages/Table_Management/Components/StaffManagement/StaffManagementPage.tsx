@@ -146,6 +146,9 @@ export function StaffManagementPage() {
     queryKey: KITCHEN_STATIONS_QUERY_KEY,
     queryFn: ({ signal }) => getKitchenStations(signal),
     retry: false,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
   });
 
   const stationOptions = useMemo(

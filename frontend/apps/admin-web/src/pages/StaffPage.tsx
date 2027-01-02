@@ -59,6 +59,9 @@ function StaffPageContent({ hotelId }: { hotelId: string }) {
   const stationsQuery = useQuery({
     queryKey: adminQueryKeys.kitchenStations(hotelId, true),
     queryFn: () => listKitchenStations(true),
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
   });
 
   const configuredStations = useMemo(
@@ -67,14 +70,31 @@ function StaffPageContent({ hotelId }: { hotelId: string }) {
   );
   const stationOptions = useMemo(() => {
     const activeCodes = configuredStations
-      .filter((s) => s.active)
+      .filter((s) => s.active && s.includedInPlan)
       .map((s) => s.code);
     const base =
       activeCodes.length > 0
         ? ["ALL", ...activeCodes]
-        : [...DEFAULT_KITCHEN_STATIONS];
+        : stationsQuery.data == null ? [...DEFAULT_KITCHEN_STATIONS] : ["ALL"];
     return Array.from(new Set(base));
-  }, [configuredStations]);
+  }, [configuredStations, stationsQuery.data]);
+  const stationSelectOptions = useMemo(() => {
+    if (stationsQuery.data == null) {
+      return stationOptions.map((code) => ({ code, disabled: code !== "ALL" }));
+    }
+    return [
+      { code: "ALL", disabled: false },
+      ...configuredStations
+        .filter((station) => station.active || !station.includedInPlan)
+        .map((station) => ({ code: station.code, disabled: !station.includedInPlan })),
+    ];
+  }, [configuredStations, stationOptions, stationsQuery.data]);
+
+  const stationOptionsFor = (currentCode: string) => (
+    stationSelectOptions.some((station) => station.code === currentCode)
+      ? stationSelectOptions
+      : [...stationSelectOptions, { code: currentCode, disabled: true }]
+  );
 
   const [stationCode, setStationCode] = useState("");
   const [stationLabel, setStationLabel] = useState("");
@@ -378,9 +398,9 @@ function StaffPageContent({ hotelId }: { hotelId: string }) {
               }
               className="h-10 rounded-lg border border-[var(--urqr-border-strong)] bg-white px-3 text-sm disabled:opacity-60"
             >
-              {stationOptions.map((station) => (
-                <option key={station} value={station}>
-                  {station}
+              {stationSelectOptions.map((station) => (
+                <option key={station.code} value={station.code} disabled={station.disabled}>
+                  {station.code}{station.disabled && station.code !== "ALL" ? " · Not in plan" : ""}
                 </option>
               ))}
             </select>
@@ -453,12 +473,9 @@ function StaffPageContent({ hotelId }: { hotelId: string }) {
                           }
                           className="h-8 rounded-lg border border-[var(--urqr-border-strong)] bg-white px-2 text-xs font-mono"
                         >
-                          {(stationOptions.includes(user.kitchenStation ?? "ALL")
-                            ? stationOptions
-                            : [...stationOptions, user.kitchenStation ?? "ALL"]
-                          ).map((station) => (
-                            <option key={station} value={station}>
-                              {station}
+                          {stationOptionsFor(user.kitchenStation ?? "ALL").map((station) => (
+                            <option key={station.code} value={station.code} disabled={station.disabled}>
+                              {station.code}{station.disabled && station.code !== "ALL" ? " · Not in plan" : ""}
                             </option>
                           ))}
                         </select>
@@ -634,11 +651,17 @@ function StaffPageContent({ hotelId }: { hotelId: string }) {
                 <span className="font-semibold text-[var(--urqr-text)]">
                   {st.label}
                 </span>
+                {!st.includedInPlan && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                    Not in plan
+                  </span>
+                )}
               </div>
               <button
                 type="button"
                 data-testid={`toggle-station-status-${st.code}`}
-                disabled={toggleStationMutation.isPending}
+                disabled={toggleStationMutation.isPending || !st.includedInPlan}
+                title={!st.includedInPlan ? "This station is outside the hotel's plan" : undefined}
                 onClick={() =>
                   setPendingConfirm({
                     title: st.active
@@ -657,12 +680,14 @@ function StaffPageContent({ hotelId }: { hotelId: string }) {
                   })
                 }
                 className={`h-7 min-w-[78px] px-2.5 rounded-full text-[11px] font-bold inline-flex items-center justify-center cursor-pointer ${
-                  st.active
+                  !st.includedInPlan
+                    ? "bg-[var(--urqr-surface-alt)] text-[var(--urqr-text-muted)]"
+                    : st.active
                     ? "bg-[var(--urqr-success-bg)] text-[var(--urqr-success)]"
                     : "bg-[var(--urqr-error-bg)] text-[var(--urqr-error)]"
                 }`}
               >
-                {st.active ? "Active" : "Disabled"}
+                {!st.includedInPlan ? "Disabled by plan" : st.active ? "Active" : "Disabled"}
               </button>
             </div>
           ))}

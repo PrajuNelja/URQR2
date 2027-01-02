@@ -245,6 +245,9 @@ export default function MenuManagementPage() {
           dietaryType: item.dietaryType,
           kitchenStation: item.kitchenStation ?? "ALL",
           canonicalSku: item.canonicalSku,
+          hsnSac: item.hsnSac,
+          taxClassification: item.taxClassification,
+          taxDataStatus: item.taxDataStatus,
           discountPercent: item.discountPercent,
           cgstRate: item.cgstRate,
           sgstRate: item.sgstRate,
@@ -417,6 +420,9 @@ export default function MenuManagementPage() {
     queryFn: ({ signal }) => getKitchenStations(signal),
     enabled: Boolean(tenantId && isLiveMode && !isOffline),
     retry: false,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
   });
 
   const stationOptions = useMemo(
@@ -443,6 +449,9 @@ export default function MenuManagementPage() {
         discountPercent: editingItem.discountPercent,
         imageUrl: editingItem.imageUrl,
         canonicalSku: editingItem.canonicalSku ?? "",
+        hsnSac: editingItem.hsnSac ?? "",
+        taxClassification: editingItem.taxClassification,
+        taxDataStatus: editingItem.taxDataStatus,
         addons: editingItem.addons,
       };
     }
@@ -604,6 +613,9 @@ export default function MenuManagementPage() {
                   discountPercent: payload.discountPercent,
                   imageUrl: payload.imageUrl,
                   canonicalSku: payload.canonicalSku,
+                  hsnSac: payload.hsnSac,
+                  taxClassification: payload.taxClassification,
+                  taxDataStatus: payload.taxDataStatus,
                 }
               : i,
           ),
@@ -626,6 +638,9 @@ export default function MenuManagementPage() {
             discountPercent: payload.discountPercent,
             imageUrl: payload.imageUrl,
             canonicalSku: payload.canonicalSku,
+            hsnSac: payload.hsnSac,
+            taxClassification: payload.taxClassification,
+            taxDataStatus: payload.taxDataStatus,
           },
           ...prev,
         ]);
@@ -651,6 +666,9 @@ export default function MenuManagementPage() {
       dietaryType: payload.dietaryType,
       kitchenStation: payload.kitchenStation ?? "ALL",
       canonicalSku: payload.canonicalSku,
+      hsnSac: payload.hsnSac,
+      taxClassification: payload.taxClassification,
+      taxDataStatus: payload.taxDataStatus,
     };
 
     try {
@@ -1000,7 +1018,16 @@ export default function MenuManagementPage() {
         variant="reference"
         initialValues={itemFormInitialValues}
         categories={categories}
-        stationOptions={stationOptions}
+        stationOptions={
+          editingItem?.kitchenStation &&
+          !stationOptions.some((option) => option.value === editingItem.kitchenStation)
+            ? [...stationOptions, {
+                value: editingItem.kitchenStation,
+                label: editingItem.kitchenStation + " · unavailable",
+                disabled: true,
+              }]
+            : stationOptions
+        }
         isSubmitting={
           mutations.createItem.isPending || mutations.updateItem.isPending
         }

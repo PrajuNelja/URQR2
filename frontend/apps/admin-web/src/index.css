@@ -18,10 +18,39 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
+.urqr-qr-layout-tent,
+.urqr-qr-layout-standee {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+.urqr-qr-card-tent,
+.urqr-qr-card-standee {
+  box-sizing: border-box;
+  width: min(100%, 860px);
+  margin-inline: auto;
+}
+
+.urqr-qr-print-panel svg {
+  display: block;
+  flex: 0 1 auto;
+  width: 126px;
+  max-width: 100%;
+  height: auto;
+}
+
+.urqr-qr-two-sided-tent .urqr-qr-print-panel svg {
+  width: 168px;
+}
+
+.urqr-qr-two-sided-standee .urqr-qr-print-panel svg {
+  width: 220px;
+}
+
 @media print {
   @page {
     size: A4;
-    margin: 12mm;
+    margin: 6mm;
   }
 
   body {
@@ -33,17 +62,163 @@ textarea:focus-visible {
     display: none !important;
   }
 
+  /* Print only the batch. The fixed overlay and scrolling panel must not
+     create boxes that clip the grid or repeat it on every page. */
+  body:has(> .urqr-qr-print-dialog) > :not(.urqr-qr-print-dialog) {
+    display: none !important;
+  }
+
+  .urqr-qr-print-dialog,
+  .urqr-qr-print-sheet {
+    display: contents;
+  }
+
+  .urqr-qr-print-body {
+    display: contents;
+  }
+
   .urqr-qr-print-grid {
     display: grid !important;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    gap: 12px !important;
+    grid-template-columns: repeat(auto-fill, 60mm) !important;
+    justify-content: center;
+    gap: 5mm !important;
+    align-items: start !important;
   }
 
   .urqr-qr-print-card {
     break-inside: avoid;
     page-break-inside: avoid;
     box-shadow: none !important;
+    margin: 0 !important;
+    padding: 2mm !important;
+    border: 0.3mm dashed #777 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
   }
+
+  .urqr-qr-layout-tent,
+  .urqr-qr-layout-standee {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Two 140 mm standees leave 5 mm on A4 for the gap and export line. */
+  .urqr-qr-layout-standee {
+    row-gap: 1mm !important;
+  }
+
+  .urqr-qr-layout-standee + .urqr-qr-print-manifest {
+    margin-top: 0.5mm !important;
+    line-height: 1.1;
+  }
+
+  .urqr-qr-card-sticker {
+    width: 60mm;
+    height: 72.5mm;
+  }
+
+  .urqr-qr-card-tent {
+    width: 125mm;
+    height: 87.5mm;
+    margin-inline: auto !important;
+  }
+
+  .urqr-qr-card-standee {
+    width: 180mm;
+    height: 140mm;
+    margin-inline: auto !important;
+  }
+
+  .urqr-qr-two-sided {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: stretch;
+    position: relative;
+  }
+
+  .urqr-qr-print-panel {
+    min-width: 0;
+    overflow: hidden;
+    padding: 2mm;
+  }
+
+  .urqr-qr-print-panel-reverse {
+    transform: rotate(180deg);
+  }
+
+  .urqr-qr-two-sided::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    border-left: 0.25mm dashed #555;
+  }
+
+  .urqr-qr-fold-label {
+    position: absolute;
+    top: 1mm;
+    left: calc(50% - 8mm);
+    width: 16mm;
+    padding: 0;
+    transform: none;
+    text-align: center;
+    font-size: 6pt;
+    color: #555;
+  }
+
+  .urqr-qr-cut-label {
+    font-size: 6pt;
+  }
+
+  .urqr-qr-print-manifest {
+    margin-top: 3mm !important;
+    color: #333 !important;
+  }
+}
+
+.urqr-qr-two-sided {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  position: relative;
+  border: 1px solid #777;
+  border-radius: 0.5rem;
+}
+
+.urqr-qr-print-panel {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0.5rem;
+}
+
+.urqr-qr-print-panel-reverse {
+  transform: rotate(180deg);
+}
+
+.urqr-qr-two-sided::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed #777;
+}
+
+.urqr-qr-fold-label {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 3rem);
+  width: 6rem;
+  text-align: center;
+  font-size: 0.6rem;
+  color: #555;
+}
+
+.urqr-qr-cut-label {
+  color: #555;
+  font-size: 0.65rem;
 }
 
 .no-scrollbar {

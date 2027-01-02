@@ -312,6 +312,9 @@ public class CustomerPublicApiService {
         BigDecimal grandTotal = BigDecimal.ZERO.setScale(2);
         for (OrderLineRequest input : request.items()) {
             MenuItem item = menu.get(input.menuItemId());
+            if (saasCapacity != null) {
+                saasCapacity.assertCanUseKitchenStation(hotel.getId(), item.kitchenStation());
+            }
             List<AddonSelection> selectedAddons = resolveAddons(item.id(), input.addons(), configuredAddons);
             CalculatedLine line = calculate(item, input.quantity(), input.notes(), selectedAddons);
             lines.add(line);
@@ -502,6 +505,7 @@ public class CustomerPublicApiService {
         parameters.addAll(itemIds);
         List<MenuItem> rows = jdbc.query("""
                 SELECT i.id, i.category_id, i.name, i.price, i.available, i.discount_percent,
+                       i.kitchen_station,
                        i.cgst_rate, i.sgst_rate, i.vat_rate
                   FROM menu_item i
                   JOIN menu_category c ON c.hotel_id = i.hotel_id AND c.id = i.category_id
@@ -512,7 +516,7 @@ public class CustomerPublicApiService {
                 rs.getString("category_id"), rs.getString("name"), rs.getBigDecimal("price"),
                 rs.getBoolean("available"), false, null, rs.getBigDecimal("cgst_rate"),
                 rs.getBigDecimal("sgst_rate"), rs.getBigDecimal("vat_rate"),
-                rs.getBigDecimal("discount_percent")), parameters.toArray());
+                rs.getBigDecimal("discount_percent"), rs.getString("kitchen_station")), parameters.toArray());
         Map<String, MenuItem> byId = new HashMap<>();
         rows.forEach(item -> byId.put(item.id(), item));
         return byId;
@@ -766,11 +770,11 @@ public class CustomerPublicApiService {
     private record MenuCategory(String id, String name) { }
     private record MenuItem(String id, String categoryId, String name, BigDecimal price, boolean available,
             boolean vegetarian, String description, BigDecimal cgstRate, BigDecimal sgstRate,
-            BigDecimal vatRate, BigDecimal discountPercent) {
+            BigDecimal vatRate, BigDecimal discountPercent, String kitchenStation) {
         private MenuItem(String id, String categoryId, String name, BigDecimal price, boolean available,
                 boolean vegetarian, String description, BigDecimal cgstRate, BigDecimal sgstRate) {
             this(id, categoryId, name, price, available, vegetarian, description, cgstRate, sgstRate,
-                    BigDecimal.ZERO, BigDecimal.ZERO);
+                    BigDecimal.ZERO, BigDecimal.ZERO, "ALL");
         }
     }
     private record ConfiguredAddon(UUID id, String name, BigDecimal priceDelta, boolean active, boolean available) { }

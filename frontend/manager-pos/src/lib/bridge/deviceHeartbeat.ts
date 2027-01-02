@@ -108,6 +108,8 @@ export function buildDeviceHeartbeatPayload(
     bridgeOnline: bridgeState.isOnline,
     bridgeStatus: mapBridgeStatus(bridgeState.status),
     printerStatus: mapPrinterStatus(bridgeState.printerStatus),
+    pendingJobs: bridgeState.pendingJobs ?? null,
+    oldestPendingAgeSeconds: bridgeState.oldestPendingAgeSeconds ?? null,
     latencyMs:
       Number.isFinite(bridgeState.latencyMs) && bridgeState.latencyMs > 0
         ? Math.round(bridgeState.latencyMs)

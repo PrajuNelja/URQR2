@@ -16,7 +16,7 @@ export interface KitchenPosHeaderProps {
   role: string;
   activeScreen: "kitchen" | "menu";
   station: KitchenStation;
-  stationOptions?: ReadonlyArray<{ value: string; label: string }>;
+  stationOptions?: ReadonlyArray<{ value: string; label: string; disabled?: boolean }>;
   isOnline: boolean;
   isConnected: boolean;
   soundEnabled: boolean;
@@ -29,7 +29,7 @@ export interface KitchenPosHeaderProps {
 
 function getStationLabel(
   station: KitchenStation,
-  stationOptions: ReadonlyArray<{ value: string; label: string }> = KITCHEN_STATION_OPTIONS,
+  stationOptions: ReadonlyArray<{ value: string; label: string; disabled?: boolean }> = KITCHEN_STATION_OPTIONS,
 ): string {
   return (
     stationOptions.find((opt) => opt.value === station)?.label ??

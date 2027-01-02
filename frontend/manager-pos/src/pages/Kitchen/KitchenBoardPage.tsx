@@ -155,18 +155,32 @@ export function KitchenBoardPage({
   useEffect(() => {
     if (!accessToken || enableApi === false) return;
     const controller = new AbortController();
-    void getKitchenStations(controller.signal)
-      .then((rows) => setConfiguredStations(rows))
-      .catch(() => {
-        // Fall back to default station options when offline or in tests.
-      });
-    return () => controller.abort();
+    const refreshStations = () => {
+      void getKitchenStations(controller.signal)
+        .then((rows) => setConfiguredStations(rows))
+        .catch(() => {
+          // Keep the latest known station plan when offline.
+        });
+    };
+    refreshStations();
+    window.addEventListener("focus", refreshStations);
+    return () => {
+      window.removeEventListener("focus", refreshStations);
+      controller.abort();
+    };
   }, [accessToken, enableApi]);
 
   const stationOptions = useMemo(
     () => buildStationOptions(configuredStations, KITCHEN_STATION_OPTIONS),
     [configuredStations],
   );
+
+  useEffect(() => {
+    if (!configuredStations) return;
+    if (!stationOptions.some((option) => option.value === selectedStation && !option.disabled)) {
+      setSelectedStation("ALL");
+    }
+  }, [configuredStations, selectedStation, setSelectedStation, stationOptions]);
 
   const isOnline = useNetworkStatus();
 
@@ -294,7 +308,7 @@ export function KitchenBoardPage({
                     className="station-select-native"
                   >
                     {stationOptions.map((station) => (
-                      <option key={station.value} value={station.value}>
+                      <option key={station.value} value={station.value} disabled={station.disabled}>
                         {station.label}
                       </option>
                     ))}

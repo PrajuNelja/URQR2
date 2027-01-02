@@ -82,6 +82,7 @@ func TestGenerateTableQRSticker_80mmAnd58mm(t *testing.T) {
 		Host:      "order.urqr.in",
 		HotelCode: "HTLGRA0001",
 		TableCode: "T-04",
+		QRToken:   "signed-token",
 		HotelName: "GRAND HORIZON HOTEL & RESTAURANT",
 	}
 
@@ -90,7 +91,7 @@ func TestGenerateTableQRSticker_80mmAnd58mm(t *testing.T) {
 		t.Fatalf("GenerateTableQRSticker 80mm failed: %v", err)
 	}
 
-	wantURL := "https://order.urqr.in/h/HTLGRA0001/t/T-04"
+	wantURL := "https://order.urqr.in/h/HTLGRA0001/t/T-04?qr_token=signed-token"
 	if !bytes.HasPrefix(payload80, ESCInit()) {
 		t.Errorf("80mm sticker must begin with ESC @")
 	}
@@ -110,6 +111,9 @@ func TestGenerateTableQRSticker_80mmAnd58mm(t *testing.T) {
 	if !bytes.Contains(payload80, storeCmd) {
 		t.Errorf("80mm sticker missing GS ( k store command for %s", wantURL)
 	}
+	if bytes.Count(payload80, []byte(wantURL)) != 1 {
+		t.Errorf("signed URL must occur only in the machine-readable QR store command")
+	}
 	if !bytes.Contains(payload80, GSQRPrintSymbol()) {
 		t.Errorf("80mm sticker missing GS ( k print symbol command")
 	}
@@ -126,6 +130,42 @@ func TestGenerateTableQRSticker_80mmAnd58mm(t *testing.T) {
 	}
 	if !bytes.Contains(payload58, GSQRSetSize(5)) {
 		t.Errorf("58mm sticker missing default module size 5")
+	}
+}
+
+func TestGenerateTableQRSticker_RequiresSignedTarget(t *testing.T) {
+	_, err := GenerateTableQRSticker(TableQRStickerData{
+		Host: "order.urqr.in", HotelCode: "HTLGRA0001", TableCode: "T-04", HotelName: "Grand Horizon",
+	})
+	if err == nil {
+		t.Fatal("expected unsigned table QR target to be rejected")
+	}
+}
+
+func TestGenerateTableQRSticker_PreservesProvidedSignedURL(t *testing.T) {
+	target := "https://order.urqr.in/h/HTLGRA0001/t/T-04?qr_token=rotated-token"
+	payload, err := GenerateTableQRSticker(TableQRStickerData{
+		QRURL: target, TableCode: "T-04", HotelName: "Grand Horizon",
+	})
+	if err != nil {
+		t.Fatalf("GenerateTableQRSticker unexpected error: %v", err)
+	}
+	storeCmd, _ := GSQRStoreData(target)
+	if !bytes.Contains(payload, storeCmd) {
+		t.Fatal("signed URL was not stored in the QR symbol")
+	}
+	if bytes.Count(payload, []byte(target)) != 1 {
+		t.Fatal("signed URL must not be duplicated as visible print text")
+	}
+}
+
+func TestGenerateTableQRSticker_RejectsSignedTokenInPrintedText(t *testing.T) {
+	_, err := GenerateTableQRSticker(TableQRStickerData{
+		QRURL: "https://order.urqr.in/order/ABC-A1?t=signed-token",
+		TableCode: "ABC-A1", HotelName: "Grand Horizon", FooterText: "signed-token",
+	})
+	if err == nil {
+		t.Fatal("expected signed token in human-readable print text to be rejected")
 	}
 }
 

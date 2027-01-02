@@ -43,6 +43,21 @@ public class Hotel {
     @Column(name = "hotel_group_id", length = 96)
     private String hotelGroupId;
 
+    @Column(name = "legal_name", length = 160)
+    private String legalName;
+
+    @Column(length = 15)
+    private String gstin;
+
+    @Column(name = "state_code", length = 2)
+    private String stateCode;
+
+    @Column(name = "tax_registration_type", nullable = false, length = 24)
+    private String taxRegistrationType = "UNREGISTERED";
+
+    @Column(name = "tax_profile_complete", nullable = false)
+    private boolean taxProfileComplete;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "receipt_details", columnDefinition = "jsonb")
     private Map<String, Object> receiptDetails = new HashMap<>();
@@ -85,6 +100,21 @@ public class Hotel {
         this.receiptDetails = receiptSettings == null ? new HashMap<>() : new HashMap<>(receiptSettings);
     }
 
+    public void updateTaxProfile(String legalName, String gstin, String stateCode, String registrationType) {
+        this.legalName = normalizeOptional(legalName);
+        this.gstin = normalizeOptional(gstin) == null ? null
+                : normalizeOptional(gstin).toUpperCase(java.util.Locale.ROOT);
+        this.stateCode = normalizeOptional(stateCode);
+        this.taxRegistrationType = registrationType == null ? "UNREGISTERED"
+                : registrationType.trim().toUpperCase(java.util.Locale.ROOT);
+        this.taxProfileComplete = this.legalName != null && this.stateCode != null
+                && ("UNREGISTERED".equals(this.taxRegistrationType) || this.gstin != null);
+    }
+
+    private static String normalizeOptional(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
     private static String requireText(String value, String field) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException(field + " is required");
         return value.trim();
@@ -106,6 +136,11 @@ public class Hotel {
     public LocalTime getDayCutoff() { return dayCutoff; }
     public String getStatus() { return status; }
     public String getHotelGroupId() { return hotelGroupId; }
+    public String getLegalName() { return legalName; }
+    public String getGstin() { return gstin; }
+    public String getStateCode() { return stateCode; }
+    public String getTaxRegistrationType() { return taxRegistrationType; }
+    public boolean isTaxProfileComplete() { return taxProfileComplete; }
     public Map<String, Object> getReceiptDetails() {
         return receiptDetails == null ? Map.of()
                 : Collections.unmodifiableMap(new HashMap<>(receiptDetails));

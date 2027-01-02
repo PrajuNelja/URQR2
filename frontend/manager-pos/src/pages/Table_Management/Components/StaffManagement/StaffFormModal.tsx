@@ -27,7 +27,7 @@ export interface StaffFormModalProps {
   isOpen: boolean;
   editingUser: StaffUserDto | null;
   roles: StaffRoleDto[];
-  stationOptions?: ReadonlyArray<{ value: string; label: string }>;
+  stationOptions?: ReadonlyArray<{ value: string; label: string; disabled?: boolean }>;
   onClose: () => void;
   onSuccess: (message: string) => void;
 }
@@ -103,6 +103,14 @@ export function StaffFormModal({
   );
   const isCookSelected = selectedRole?.name.toUpperCase() === "COOK";
 
+  const visibleStationOptions = useMemo(() => {
+    const currentStation = editingUser?.kitchenStation;
+    if (!currentStation || stationOptions.some((option) => option.value === currentStation)) {
+      return stationOptions;
+    }
+    return [...stationOptions, { value: currentStation, label: currentStation + " · unavailable", disabled: true }];
+  }, [editingUser?.kitchenStation, stationOptions]);
+
   const createMutation = useMutation({
     mutationFn: () => {
       const parsed = CreateStaffUserSchema.safeParse({
@@ -160,6 +168,13 @@ export function StaffFormModal({
     setFormError(null);
     setEmailError(null);
     setPasswordError(null);
+
+    if (isCookSelected && visibleStationOptions.some((option) =>
+      option.value === kitchenStation && option.disabled
+    )) {
+      setFormError("This kitchen station is not included in the hotel's plan. Choose an available station to save.");
+      return;
+    }
 
     if (isEditing) {
       if (password.length > 0) {
@@ -294,8 +309,8 @@ export function StaffFormModal({
               aria-label="Kitchen station"
               className="h-[44px] w-full rounded-[10px] border border-[#D5C5AA] bg-[#FFFDF9] dark:bg-[#1F1813] px-[14px] text-[14px] font-medium text-[#3B2A1E] dark:text-[#F5EEE0] focus:border-[#8B5E3C] focus:outline-none focus:ring-2 focus:ring-[#8B5E3C]/15 cursor-pointer"
             >
-              {stationOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
+              {visibleStationOptions.map((opt) => (
+                <option key={opt.value} value={opt.value} disabled={opt.disabled}>
                   {opt.label}
                 </option>
               ))}

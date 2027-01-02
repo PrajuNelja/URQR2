@@ -48,6 +48,9 @@ export interface MenuItemDto {
   vatRate?: number;
   imageUrl?: string | null;
   canonicalSku?: string | null;
+  hsnSac?: string | null;
+  taxClassification?: "GST" | "VAT" | "EXEMPT" | "UNKNOWN";
+  taxDataStatus?: "RECORDED" | "MISSING";
   vegetarian?: boolean;
   dietaryType?: "ALL" | "VEG" | "NON_VEG";
   kitchenStation?: string;
@@ -66,6 +69,9 @@ export interface MenuItemInput {
   dietaryType?: "ALL" | "VEG" | "NON_VEG";
   kitchenStation?: string;
   canonicalSku?: string;
+  hsnSac?: string;
+  taxClassification?: "GST" | "VAT" | "EXEMPT" | "UNKNOWN";
+  taxDataStatus?: "RECORDED" | "MISSING";
 }
 
 export class CatalogApiError extends Error {

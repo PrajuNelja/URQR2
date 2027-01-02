@@ -365,9 +365,9 @@ export function ChairsModal({
     .hdr h1 { font-size: 16px; margin: 0; }
     .hdr span { font-size: 11px; color: #6B7280; }
     .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
-    .card { border: 1px solid #D5C5AA; border-radius: 12px; padding: 14px; text-align: center; break-inside: avoid; }
+    .card { border: 1px dashed #777; border-radius: 0; padding: 14px; text-align: center; break-inside: avoid; }
     .code { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
-    .url { font-size: 9px; color: #6B7280; word-break: break-all; margin-top: 8px; }
+    .scale { font-size: 9px; color: #555; margin-top: 8px; }
   </style>
 </head>
 <body>
@@ -375,6 +375,7 @@ export function ChairsModal({
     <h1>URQR — Active Chair QR Codes</h1>
     <span>Scan to Order • ${list.length} Chairs</span>
   </div>
+  <p class="scale">Cut on dashed guides. Print at 100% / actual size; disable Fit to page.</p>
   ${sheetEl.innerHTML}
 </body>
 </html>`);
@@ -899,8 +900,8 @@ export function ChairsModal({
           {printableChairs.map((item) => (
             <div key={item.chairCode} className="card">
               <div className="code">Chair {item.chairCode}</div>
-              <QRCodeSVG value={item.absoluteQrUrl} size={180} level="M" />
-              <div className="url">{item.absoluteQrUrl}</div>
+              <QRCodeSVG value={item.absoluteQrUrl} size={180} level="M" marginSize={4} />
+              <div className="scale">Print at actual size (100%).</div>
             </div>
           ))}
         </div>

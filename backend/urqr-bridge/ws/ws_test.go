@@ -438,11 +438,8 @@ func TestWebSocketServer_TableQRPrint(t *testing.T) {
 
 	payload := `{
 		"action": "table_qr",
-		"scheme": "http",
-		"host": "localhost:4174",
-		"hotelCode": "a0000000-0000-0000-0000-000000000001",
+		"qrUrl": "http://localhost:4174/h/a0000000-0000-0000-0000-000000000001/t/T04?qr_token=tok-t04",
 		"tableCode": "T04",
-		"qrToken": "tok-t04",
 		"hotelName": "GRAND HORIZON"
 	}`
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(payload)); err != nil {
@@ -456,7 +453,23 @@ func TestWebSocketServer_TableQRPrint(t *testing.T) {
 	if !resp.Success || resp.OrderID != "T04" || resp.Status != StatusPrinterReady {
 		t.Fatalf("unexpected table_qr response: %+v", resp)
 	}
-	if !strings.Contains(string(mock.sentBytes), "http://localhost:4174/h/a0000000-0000-0000-0000-000000000001/t/T04?qr_token=tok-t04") {
-		t.Errorf("printer bytes missing expected Table QR URL")
+	wantURL := "http://localhost:4174/h/a0000000-0000-0000-0000-000000000001/t/T04?qr_token=tok-t04"
+	if !strings.Contains(string(mock.sentBytes), wantURL) {
+		t.Errorf("printer bytes missing signed Table QR target")
+	}
+	if strings.Count(string(mock.sentBytes), wantURL) != 1 {
+		t.Errorf("signed target should be encoded once in the QR store command and absent from printed text")
+	}
+}
+
+func TestDeserializeTableQRRequestRejectsUnsignedChairURL(t *testing.T) {
+	_, err := DeserializeTableQRRequest([]byte(`{
+		"action":"table_qr",
+		"qrUrl":"https://order.example/h/H1/t/T04",
+		"tableCode":"T04",
+		"hotelName":"Test Hotel"
+	}`))
+	if err == nil {
+		t.Fatal("expected unsigned chair QR URL to be rejected")
 	}
 }
